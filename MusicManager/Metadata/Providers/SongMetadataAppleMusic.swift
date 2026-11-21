@@ -89,8 +89,9 @@ extension SongMetadata {
         let region = UserDefaults.standard.string(forKey: "storeRegion")?.lowercased() ?? "us"
         enrichedSong.storefrontId = SongMetadata.storefrontMap[region] ?? 143441
         
-        if let artworkUrl = amsMatch.attributes.artwork?.artworkURL() {
-            if let (data, _) = try? await SongMetadataNetworking.data(from: artworkUrl) {
+        if let artwork = amsMatch.attributes.artwork {
+            let candidates = [artwork.artworkURL(width: 3000, height: 3000), artwork.artworkURL()].compactMap { $0 }
+            if let data = await SongMetadataNetworking.bestArtworkData(from: candidates) {
                 enrichedSong.artworkData = data
             }
         }

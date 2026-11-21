@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 enum SongMetadataNetworking {
     private static let retryDelays: [UInt64] = [600_000_000, 1_500_000_000]
@@ -43,5 +44,17 @@ enum SongMetadataNetworking {
                 attempt += 1
             }
         }
+    }
+}
+
+extension SongMetadataNetworking {
+    static func bestArtworkData(from urls: [URL]) async -> Data? {
+        for url in urls {
+            guard let (data, response) = try? await data(from: url) else { continue }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { continue }
+            guard !data.isEmpty, UIImage(data: data) != nil else { continue }
+            return data
+        }
+        return nil
     }
 }

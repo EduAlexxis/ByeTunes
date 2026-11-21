@@ -282,8 +282,11 @@ extension SongMetadata {
         }
         
         
-        if let artUrl = match.album.cover_xl.flatMap({ URL(string: $0) }),
-           let (artData, _) = try? await SongMetadataNetworking.data(from: artUrl) {
+        let deezerCandidates = [
+            match.album.cover_xl.flatMap { URL(string: $0.replacingOccurrences(of: "1000x1000", with: "1900x1900")) },
+            match.album.cover_xl.flatMap { URL(string: $0) }
+        ].compactMap { $0 }
+        if let artData = await SongMetadataNetworking.bestArtworkData(from: deezerCandidates) {
             newSong.artworkData = artData
             Logger.shared.log("[SongMetadata] Updated artwork with Deezer High-Res version: \(artData.count) bytes")
         }

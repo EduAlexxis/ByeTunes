@@ -79,9 +79,10 @@ extension SongMetadata {
         
         if let artUrl = match.artworkUrl100 {
             
-            let highResUrlString = artUrl.replacingOccurrences(of: "100x100bb", with: "1200x1200bb")
-            if let highResUrl = URL(string: highResUrlString),
-               let (artData, _) = try? await SongMetadataNetworking.data(from: highResUrl) {
+            let itunesCandidates = ["3000x3000bb", "1200x1200bb"].compactMap {
+                URL(string: artUrl.replacingOccurrences(of: "100x100bb", with: $0))
+            }
+            if let artData = await SongMetadataNetworking.bestArtworkData(from: itunesCandidates) {
                 newSong.artworkData = artData
                 Logger.shared.log("[SongMetadata] Updated artwork with iTunes High-Res version: \(artData.count) bytes")
             }
