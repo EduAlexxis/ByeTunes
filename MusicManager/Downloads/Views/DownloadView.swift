@@ -83,7 +83,6 @@ struct DownloadView: View {
     @ObservedObject private var serverStatus = ServerStatusStore.shared
     @AppStorage("downloadSearchProvider") private var searchProviderRaw = SearchProvider.deezer.rawValue
     @State private var query = ""
-    @State private var handledEmittedCount = 0
     @State private var selectedPage: ResultsPage = .songs
     @State private var showingQueueDetails = false
     @State private var showingMaintenancePanel = false
@@ -290,15 +289,6 @@ struct DownloadView: View {
             .padding(.bottom, 40)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
-        }
-        .onChange(of: vm.emittedSongs.count) { newCount in
-            guard newCount > handledEmittedCount else { return }
-            for idx in handledEmittedCount..<newCount {
-                let song = vm.emittedSongs[idx]
-                songs.append(song)
-                status = "Downloaded: \(song.title)"
-            }
-            handledEmittedCount = newCount
         }
         .onAppear {
             if searchProviderRaw == "tidal" || searchProviderRaw == SearchProvider.spotify.rawValue {

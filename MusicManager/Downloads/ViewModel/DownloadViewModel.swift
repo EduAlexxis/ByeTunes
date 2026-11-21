@@ -52,6 +52,7 @@ final class DownloadViewModel: ObservableObject {
     @Published var activePreviewTrackID: String?
     @Published var previewLoadingTrackIDs: Set<String> = []
     @Published var emittedSongs: [SongMetadata] = []
+    var deliveredEmittedCount = 0
     @Published var totalQueueCount = 0
     @Published var completedQueueCount = 0
     @Published var downloadProgressByTrackID: [String: Double] = [:]

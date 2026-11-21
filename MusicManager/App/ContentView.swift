@@ -108,6 +108,16 @@ struct ContentView: View {
         return showRingtonesTab ? 2 : 1
     }
     
+    private func deliverEmittedSongs(_ emitted: [SongMetadata]) {
+        let vm = DownloadViewModel.shared
+        guard emitted.count > vm.deliveredEmittedCount else { return }
+        for idx in vm.deliveredEmittedCount..<emitted.count {
+            songs.append(emitted[idx])
+            status = "Downloaded: \(emitted[idx].title)"
+        }
+        vm.deliveredEmittedCount = emitted.count
+    }
+
     var body: some View {
         ZStack {
             if showSplash {
@@ -187,6 +197,12 @@ struct ContentView: View {
             DocumentPicker(types: [.data, .xml, .propertyList, .item]) { url in
                 handleRPPairingUpgradeImport(url: url)
             }
+        }
+        .onReceive(DownloadViewModel.shared.$emittedSongs) { emitted in
+            deliverEmittedSongs(emitted)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            deliverEmittedSongs(DownloadViewModel.shared.emittedSongs)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ShowLogViewer"))) { _ in
             showingLogViewer = true
