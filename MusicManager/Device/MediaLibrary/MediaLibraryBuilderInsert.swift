@@ -16,7 +16,7 @@ extension MediaLibraryBuilder {
         version: DatabaseVersion,
         reorderSortMap: Bool
     ) throws -> (pids: [Int64], artworkInfo: [ArtworkInfo]) {
-        let now = Int(Date().timeIntervalSince1970)
+        let now = Int(Date().timeIntervalSinceReferenceDate)
         
         
         var maxTrackNum = 0
@@ -164,7 +164,6 @@ extension MediaLibraryBuilder {
             let dbDiscNum = song.discNumber ?? 1
             let dbDiscCount = song.discCount ?? 1
 
-            let dateAdded = fileDateAdded(for: song.localURL) ?? now
             
             
             
@@ -195,7 +194,7 @@ extension MediaLibraryBuilder {
                     \(dbDiscNum), \(dbTrackNum), 1,
                     3840, 0,
                     0, 1, 2, 0, 0,
-                    1, 0, \(dateAdded), 0, 0, \(dateAdded), 0
+                    1, 0, \(now), 0, 0, \(now), 0
                 )
             """)
             

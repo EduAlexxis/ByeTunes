@@ -53,7 +53,7 @@ extension MediaLibraryBuilder {
     
     @discardableResult
     static func insertRingtones(db: OpaquePointer?, ringtones: [SongMetadata]) throws -> [Int64] {
-        let now = Int(Date().timeIntervalSince1970)
+        let now = Int(Date().timeIntervalSinceReferenceDate)
         var insertedPids: [Int64] = []
         
         Logger.shared.log("[Ringtone-DB] insertRingtones called with \(ringtones.count) ringtones, db=\(db != nil ? "valid" : "NIL")")

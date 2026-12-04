@@ -136,6 +136,8 @@ extension MediaLibraryBuilder {
         
         
         
+        try fixFutureDates(db: db)
+
         if let onDeviceFiles = existingOnDeviceFiles {
             cleanupGhostRecords(db: db, existingOnDeviceFiles: onDeviceFiles)
         }
@@ -424,16 +426,4 @@ extension MediaLibraryBuilder {
         return signatures
     }
 
-    
-
-    
-    static func fileDateAdded(for url: URL) -> Int? {
-        guard let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey]) else {
-            return nil
-        }
-        guard let date = values.creationDate ?? values.contentModificationDate else {
-            return nil
-        }
-        return Int(date.timeIntervalSince1970)
-    }
 }
