@@ -436,7 +436,7 @@ extension DeviceManager {
                 SET total_time_ms = \(newMetadata.durationMs),
                     file_size = \(newMetadata.fileSize),
                     location = '\(escapedLocation)',
-                    date_modified = \(Int(Date().timeIntervalSince1970))
+                    date_modified = \(Int(Date().timeIntervalSinceReferenceDate))
                 WHERE item_pid = \(itemPid)
                 """,
                 """

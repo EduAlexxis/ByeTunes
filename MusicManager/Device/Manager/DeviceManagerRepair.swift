@@ -107,6 +107,21 @@ extension DeviceManager {
         }
     }
     
+    /// Names in a device folder: empty if the folder doesn't exist, nil if it couldn't be read.
+    private func directoryNames(_ path: String, afc: AfcClientHandle?) -> [String]? {
+        var entries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+        var count = 0
+        if let error = afc_list_directory(afc, path, &entries, &count) {
+            let message = error.pointee.message.map { String(cString: $0) } ?? "No message"
+            idevice_error_free(error)
+            Logger.shared.log("[Doctor] Could not list \(path): \(message)")
+            return message.contains("ObjectNotFound") ? [] : nil
+        }
+        guard let entries else { return [] }
+        defer { free(entries) }
+        return (0..<count).compactMap { entries[$0].map { String(cString: $0) } }.filter { $0 != "." && $0 != ".." }
+    }
+
     func executeDatabaseRepairDoctor(operationToken: UUID, progress: @escaping (String, Double?) -> Void, completion: @escaping (Bool, String) -> Void) {
         progress("Creating database backup...", 0.1)
         
@@ -185,18 +200,17 @@ extension DeviceManager {
             }
             
             var stmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, "SELECT item_pid, location FROM item_extra WHERE location != ''", -1, &stmt, nil) == SQLITE_OK {
+            if sqlite3_prepare_v2(db, "SELECT location FROM item_extra WHERE location != ''", -1, &stmt, nil) == SQLITE_OK {
                 while sqlite3_step(stmt) == SQLITE_ROW {
-                    let pid = sqlite3_column_int64(stmt, 0)
-                    if let ptr = sqlite3_column_text(stmt, 1) {
+                    if let ptr = sqlite3_column_text(stmt, 0) {
                         let loc = String(cString: ptr)
-                        itemLocations[pid] = loc
                         let filename = (loc as NSString).lastPathComponent
                         dbFilenames.insert(filename)
                     }
                 }
             }
             if stmt != nil { sqlite3_finalize(stmt) }
+            itemLocations = MediaLibraryBuilder.musicFolderLocations(db: db)
             
             if sqlite3_prepare_v2(db, "SELECT artwork_token, relative_path FROM artwork WHERE relative_path != ''", -1, &stmt, nil) == SQLITE_OK {
                 while sqlite3_step(stmt) == SQLITE_ROW {
@@ -237,75 +251,43 @@ extension DeviceManager {
             }
         }
         
+        // Anything missing from these lists gets deleted below, so stop if a folder can't be read.
+        let unreadableFolder = "Could not read the music folders on the device. Nothing was changed."
         var deviceAudioFiles: [String: String] = [:]
-        var subfolders: [String] = []
-        var entries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
-        var count = 0
-        
-        if afc_list_directory(afc, "/iTunes_Control/Music", &entries, &count) == nil, let list = entries {
-            for i in 0..<count {
-                if let ptr = list[i] {
-                    let name = String(cString: ptr)
-                    if name != "." && name != ".." && name.hasPrefix("F") {
-                        subfolders.append("/iTunes_Control/Music/\(name)")
-                    }
-                }
-            }
-            free(entries)
+        guard let musicFolders = directoryNames("/iTunes_Control/Music", afc: afc) else {
+            completion(false, unreadableFolder)
+            return
         }
+        var subfolders = musicFolders.filter { $0.hasPrefix("F") }.map { "/iTunes_Control/Music/\($0)" }
         
         if subfolders.isEmpty {
             subfolders.append(self.resolvePrimaryMusicDirectory())
         }
         
         for folder in subfolders {
-            var fEntries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
-            var fCount = 0
-            if afc_list_directory(afc, folder, &fEntries, &fCount) == nil, let list = fEntries {
-                for i in 0..<fCount {
-                    if let ptr = list[i] {
-                        let file = String(cString: ptr)
-                        if file != "." && file != ".." && file != ".DS_Store" {
-                            deviceAudioFiles[file] = "\(folder)/\(file)"
-                        }
-                    }
-                }
-                free(fEntries)
+            guard let files = directoryNames(folder, afc: afc) else {
+                completion(false, unreadableFolder)
+                return
+            }
+            for file in files where file != ".DS_Store" {
+                deviceAudioFiles[file] = "\(folder)/\(file)"
             }
         }
         
         var deviceArtworkFiles: [String: String] = [:]
-        var artworkSubfolders: [String] = []
-        var artEntries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
-        var artCount = 0
-        
-        if afc_list_directory(afc, "/iTunes_Control/iTunes/Artwork/Originals", &artEntries, &artCount) == nil, let list = artEntries {
-            for i in 0..<artCount {
-                if let ptr = list[i] {
-                    let name = String(cString: ptr)
-                    if name != "." && name != ".." && name.count == 2 {
-                        artworkSubfolders.append(name)
-                    }
-                }
-            }
-            free(artEntries)
+        let artworkRoot = "/iTunes_Control/iTunes/Artwork/Originals"
+        guard let artworkFolders = directoryNames(artworkRoot, afc: afc) else {
+            completion(false, unreadableFolder)
+            return
         }
         
-        for sub in artworkSubfolders {
-            let artFolder = "/iTunes_Control/iTunes/Artwork/Originals/\(sub)"
-            var subEntries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
-            var subCount = 0
-            if afc_list_directory(afc, artFolder, &subEntries, &subCount) == nil, let list = subEntries {
-                for i in 0..<subCount {
-                    if let ptr = list[i] {
-                        let file = String(cString: ptr)
-                        if file != "." && file != ".." {
-                            let rel = "\(sub)/\(file)"
-                            deviceArtworkFiles[rel] = "\(artFolder)/\(file)"
-                        }
-                    }
-                }
-                free(subEntries)
+        for sub in artworkFolders where sub.count == 2 {
+            guard let files = directoryNames("\(artworkRoot)/\(sub)", afc: afc) else {
+                completion(false, unreadableFolder)
+                return
+            }
+            for file in files {
+                deviceArtworkFiles["\(sub)/\(file)"] = "\(artworkRoot)/\(sub)/\(file)"
             }
         }
         
@@ -371,7 +353,8 @@ extension DeviceManager {
                 if db != nil { sqlite3_close(db) }
             }
             
-            
+            try? MediaLibraryBuilder.fixFutureDates(db: db)
+
             for pid in ghostItemPids {
                 Logger.shared.log("[Doctor] DB Delete: Ghost PID \(pid)")
                 MediaLibraryBuilder.deleteItemRows(db: db, pid: pid)

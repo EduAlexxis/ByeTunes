@@ -60,6 +60,42 @@ class MediaLibraryBuilder {
         return sqlite3_exec(db, "RELEASE delete_item_rows", nil, nil, nil) == SQLITE_OK
     }
 
+    /// Filenames of songs stored in iTunes_Control/Music. Apple Music keeps its own files in other folders.
+    nonisolated static func musicFolderLocations(db: OpaquePointer?) -> [Int64: String] {
+        var locations: [Int64: String] = [:]
+        var stmt: OpaquePointer?
+        let sql = """
+            SELECT item_pid, location FROM item_extra
+            JOIN item USING (item_pid)
+            JOIN base_location USING (base_location_id)
+            WHERE location != '' AND path LIKE 'iTunes_Control/Music/F%'
+        """
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if let location = sqlite3_column_text(stmt, 1) {
+                    locations[sqlite3_column_int64(stmt, 0)] = String(cString: location)
+                }
+            }
+        }
+        sqlite3_finalize(stmt)
+        return locations
+    }
+
+    /// Music stores dates as seconds since 2001. Older ByeTunes versions wrote seconds since 1970,
+    /// which Music reads as about 31 years in the future.
+    static func fixFutureDates(db: OpaquePointer?) throws {
+        let tomorrow = Int(Date().timeIntervalSinceReferenceDate) + 86_400
+        let offset = Int(Date.timeIntervalBetween1970AndReferenceDate)
+        let columns = [
+            ("item", "date_added"), ("item", "date_downloaded"),
+            ("item_extra", "date_modified"), ("item_stats", "date_accessed"),
+            ("container", "date_created"), ("container", "date_modified")
+        ]
+        for (table, column) in columns {
+            try executeSQL(db, "UPDATE \(table) SET \(column) = \(column) - \(offset) WHERE \(column) > \(tomorrow)")
+        }
+    }
+
     static func shouldWriteAppleCatalogStoreFields(for song: SongMetadata) -> Bool {
         guard song.storeId > 0 else { return false }
 
