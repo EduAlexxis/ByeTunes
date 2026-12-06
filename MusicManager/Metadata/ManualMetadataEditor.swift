@@ -347,7 +347,7 @@ struct ManualMetadataEditor: View {
             trackNumber = String(track)
         }
         lyrics = song.lyrics ?? ""
-        let resolvedArtworkData = song.artworkData ?? song.artworkPreviewData
+        let resolvedArtworkData = song.fullArtworkData ?? song.artworkPreviewData
         artworkData = resolvedArtworkData
         originalArtworkData = resolvedArtworkData
         pendingArtworkData = nil
@@ -370,7 +370,7 @@ struct ManualMetadataEditor: View {
     }
 
     private func loadFullResolutionArtworkIfNeeded() async {
-        guard song.artworkData == nil, song.artworkPreviewData != nil else { return }
+        guard song.fullArtworkData == nil, song.artworkPreviewData != nil else { return }
         guard let fullArtworkData = await SongMetadata.extractEmbeddedArtwork(from: song.localURL) else { return }
         await MainActor.run {
             applyResolvedArtwork(fullArtworkData)
@@ -425,7 +425,7 @@ private struct ArtworkCropEditor: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geo in
-                let side = min(geo.size.width - 56, geo.size.height - 250)
+                let side = max(min(geo.size.width - 56, geo.size.height - 250), 120)
                 ZStack {
                     Color(uiColor: .systemGroupedBackground)
                         .ignoresSafeArea()

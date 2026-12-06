@@ -10,6 +10,17 @@ final class MusicManagerAppDelegate: NSObject, UIApplicationDelegate {
         TempFileJanitor.sweepStaleFiles()
         return true
     }
+
+    func application(
+        _ application: UIApplication,
+        supportedInterfaceOrientationsFor window: UIWindow?
+    ) -> UIInterfaceOrientationMask {
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            return .all
+        }
+        let screen = window?.windowScene?.screen ?? DisplayMetrics.activeScreen
+        return DisplayMetrics.isLargePhoneDisplay(screen) ? .allButUpsideDown : .portrait
+    }
 }
 
 @main
@@ -19,6 +30,7 @@ struct MusicManagerApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .comfortableDisplayInsets()
         }
     }
 }
