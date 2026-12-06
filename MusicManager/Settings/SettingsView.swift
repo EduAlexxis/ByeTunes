@@ -77,6 +77,8 @@ struct SettingsView: View {
 
                 creditsSection
 
+                storageSection
+
                 dangerSection
 
                 }

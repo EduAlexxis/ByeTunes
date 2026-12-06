@@ -202,7 +202,7 @@ nonisolated enum AudioTagWriter {
         }
 
         var pictureBodies = existingPictures
-        if let artwork = song.artworkData, !artwork.isEmpty {
+        if let artwork = song.fullArtworkData, !artwork.isEmpty {
             let mime = Data(imageMimeType(artwork).utf8)
             var picture = Data()
             picture.append(contentsOf: bigEndian32(3))
@@ -318,7 +318,7 @@ nonisolated enum AudioTagWriter {
             frames.append(id3Frame("USLT", body: body))
         }
 
-        if let artwork = song.artworkData, !artwork.isEmpty {
+        if let artwork = song.fullArtworkData, !artwork.isEmpty {
             var body: [UInt8] = [0]
             body.append(contentsOf: Array(imageMimeType(artwork).utf8))
             body.append(contentsOf: [0, 3, 0])

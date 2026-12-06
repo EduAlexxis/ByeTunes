@@ -12,6 +12,7 @@ struct PersistedSong: Codable {
     var fileSize: Int
     var remoteFilename: String
     var artworkData: Data?
+    var artworkFile: String?
     var artworkPreviewData: Data?
     var trackNumber: Int?
     var trackCount: Int?
@@ -75,14 +76,47 @@ enum QueuePersistenceStore {
     private static let musicQueueKey = "persistedMusicQueue.v1"
     private static let downloadQueueKey = "persistedDownloadQueue.v1"
 
+    private static var legacyArtworkDirectory: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("QueueArtwork", isDirectory: true)
+    }
+
+    @MainActor
+    private static func referencedArtworkNames(queue: [String]) -> Set<String> {
+        let vm = DownloadViewModel.shared
+        var names = Set(queue)
+        for song in vm.emittedSongs.dropFirst(vm.deliveredEmittedCount) {
+            if let name = song.artworkFileName { names.insert(name) }
+        }
+        return names
+    }
+
     @MainActor
     static func saveMusicQueue(_ songs: [SongMetadata]) {
-        let persisted = songs.map(PersistedSong.init)
+        let persisted = songs.map { song -> PersistedSong in
+            var item = PersistedSong(song: song)
+            if let name = song.artworkFileName, song.artworkData == nil {
+                item.artworkFile = name
+                item.artworkData = nil
+            } else if let data = song.artworkData {
+                let name = song.artworkFileName ?? "\(UUID().uuidString).art"
+                if SongArtworkStore.write(data, name: name) {
+                    item.artworkFile = name
+                    item.artworkData = nil
+                }
+            }
+            return item
+        }
+        SongArtworkStore.prune(keeping: referencedArtworkNames(queue: persisted.compactMap(\.artworkFile)))
         save(persisted, forKey: musicQueueKey)
     }
 
     @MainActor
     static func loadMusicQueue() -> [SongMetadata] {
+        if let stored = UserDefaults.standard.data(forKey: musicQueueKey), stored.count > 400_000_000 {
+            Logger.shared.log("[QueuePersistence] Discarding oversized saved queue (\(stored.count) bytes)")
+            UserDefaults.standard.removeObject(forKey: musicQueueKey)
+            return []
+        }
         guard let persisted: [PersistedSong] = load([PersistedSong].self, forKey: musicQueueKey) else {
             return []
         }
@@ -90,12 +124,24 @@ enum QueuePersistenceStore {
         return persisted.compactMap { item in
             let url = URL(fileURLWithPath: item.localURLPath)
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-            return item.songMetadata(localURL: url)
+            var song = item.songMetadata(localURL: url)
+            if song.artworkData == nil, let file = item.artworkFile {
+                if FileManager.default.fileExists(atPath: SongArtworkStore.url(for: file).path) {
+                    song.artworkFileName = file
+                } else if let legacy = try? Data(contentsOf: legacyArtworkDirectory.appendingPathComponent(file)) {
+                    song.artworkData = legacy
+                }
+            }
+            song.offloadArtwork()
+            return song
         }
     }
 
+    @MainActor
     static func clearMusicQueue() {
         UserDefaults.standard.removeObject(forKey: musicQueueKey)
+        SongArtworkStore.prune(keeping: referencedArtworkNames(queue: []))
+        try? FileManager.default.removeItem(at: legacyArtworkDirectory)
     }
 
     static func saveDownloadQueue(_ queue: PersistedDownloadQueue?) {

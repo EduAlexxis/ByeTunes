@@ -28,6 +28,7 @@ struct SongMetadata: Identifiable {
     var remoteFilename: String
     var artworkData: Data?
     var artworkPreviewData: Data? = nil
+    var artworkFileName: String? = nil
     var appleMusicArtworkColors: AppleMusicArtworkColors? = nil
     var appleMusicAudioTraits: [String] = []
     var isMasteredForItunes: Bool = false

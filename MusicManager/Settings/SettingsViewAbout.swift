@@ -174,7 +174,7 @@ extension SettingsView {
 
                     Spacer()
 
-                    Text("M4R, MP3 (Ringtones injection disabled for now")
+                    Text("M4R, MP3 (iOS 16-18)")
                         .font(.caption)
                         .foregroundColor(.secondary)
                 }
