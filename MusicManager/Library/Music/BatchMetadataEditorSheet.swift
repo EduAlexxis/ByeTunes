@@ -7,6 +7,8 @@ struct BatchMetadataEditorSheet: View {
 
     @State private var query = ""
     @State private var selectedSong: SongMetadata?
+    @State private var showClearConfirmation = false
+    @State private var clearedSongs: [SongMetadata] = []
 
     private var filteredSongs: [SongMetadata] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -111,11 +113,44 @@ struct BatchMetadataEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     if !songs.isEmpty {
                         Button("Clear All", role: .destructive) {
-                            withAnimation(.easeOut(duration: 0.2)) {
-                                songs.removeAll()
-                            }
+                            showClearConfirmation = true
                         }
                     }
+                }
+            }
+            .confirmationDialog(
+                "Remove all \(songs.count) songs from the queue?",
+                isPresented: $showClearConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("Remove \(songs.count) Songs", role: .destructive) {
+                    clearedSongs = songs
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        songs.removeAll()
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("You can undo this until you close the editor.")
+            }
+            .safeAreaInset(edge: .bottom) {
+                if songs.isEmpty && !clearedSongs.isEmpty {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            songs = clearedSongs
+                            clearedSongs = []
+                        }
+                    } label: {
+                        Label("Undo Clear (\(clearedSongs.count) songs)", systemImage: "arrow.uturn.backward")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.accentColor)
+                            .foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 8)
                 }
             }
             .sheet(item: $selectedSong) { item in

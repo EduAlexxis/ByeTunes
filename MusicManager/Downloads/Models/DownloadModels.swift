@@ -24,6 +24,7 @@ struct DownloadTrack: Identifiable {
     let artistIdentifier: String?
     let albumIdentifier: String?
     let previewURL: URL?
+    var discNumber: Int? = nil
 }
 
 struct DownloadAlbum: Identifiable {
@@ -255,6 +256,12 @@ actor DownloadStartPacer {
 
 final class DownloadBackgroundTaskState {
     var id: UIBackgroundTaskIdentifier = .invalid
+}
+
+struct InjectionQueueEntry {
+    let title: String
+    let artist: String
+    let album: String
 }
 
 struct DownloadQueueSnapshot {

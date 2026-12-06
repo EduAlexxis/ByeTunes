@@ -85,7 +85,8 @@ extension DownloadViewModel {
             provider: .metadata,
             artistIdentifier: "deezer-artist-\(song.artist.id)",
             albumIdentifier: "deezer-album-\(song.album.id)",
-            previewURL: song.preview.flatMap(URL.init(string:))
+            previewURL: song.preview.flatMap(URL.init(string:)),
+            discNumber: song.diskNumber
         )
     }
 
@@ -146,7 +147,8 @@ extension DownloadViewModel {
                 provider: .appleMusic,
                 artistIdentifier: item.relationships?.artists?.data.first?.id,
                 albumIdentifier: item.relationships?.albums?.data.first?.id ?? albumID,
-                previewURL: nil
+                previewURL: nil,
+                discNumber: item.attributes.discNumber
             )
         }
     }

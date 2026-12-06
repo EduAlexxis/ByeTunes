@@ -21,6 +21,12 @@ extension SongMetadata {
         if let discNumber = amsMatch.attributes.discNumber {
             enrichedSong.discNumber = discNumber
         }
+        if let discCount = amsMatch.attributes.discCount, discCount > 0 {
+            enrichedSong.discCount = max(discCount, enrichedSong.discCount ?? 0)
+        }
+        if let trackCount = amsMatch.attributes.trackCount, trackCount > 0 {
+            enrichedSong.trackCount = trackCount
+        }
         if let durationInMillis = amsMatch.attributes.durationInMillis, durationInMillis > 0 {
             enrichedSong.durationMs = durationInMillis
         }

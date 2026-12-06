@@ -51,8 +51,8 @@ struct DeezerSong: Codable, Identifiable {
     let explicit_lyrics: Bool?
     let isrc: String?
     let rank: Int?
-    
-    
+    var diskNumber: Int? = nil
+
     var trackName: String { title }
     var artistName: String { artist.name }
     var albumName: String { album.title }
@@ -87,6 +87,28 @@ struct DeezerTracksWrapper: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         data = try container.decode(LossyDecodableList<DeezerSong>.self, forKey: .data).elements
     }
+
+    init(data: [DeezerSong]) {
+        self.data = data
+    }
+}
+
+struct DeezerAlbumTrackEntry: Decodable {
+    let id: Int
+    let title: String
+    let link: String?
+    let preview: String?
+    let artist: DeezerReference
+    let duration: Int
+    let explicit_lyrics: Bool?
+    let isrc: String?
+    let rank: Int?
+    let disk_number: Int?
+}
+
+struct DeezerAlbumTracksPage: Decodable {
+    let data: [DeezerAlbumTrackEntry]
+    let next: String?
 }
 
 struct DeezerAlbumDetail: Codable {
@@ -94,6 +116,7 @@ struct DeezerAlbumDetail: Codable {
     let title: String
     let cover_xl: String?
     let artist: DeezerReference
+    let nb_tracks: Int?
     let tracks: DeezerTracksWrapper
 }
 
@@ -196,11 +219,53 @@ extension SongMetadata {
 
         do {
             let (data, _) = try await SongMetadataNetworking.data(from: url)
-            return try JSONDecoder().decode(DeezerAlbumDetail.self, from: data)
+            let detail = try JSONDecoder().decode(DeezerAlbumDetail.self, from: data)
+            let complete = await fetchAllDeezerAlbumTracks(detail: detail)
+            guard complete.count >= detail.tracks.data.count else { return detail }
+            return DeezerAlbumDetail(
+                id: detail.id,
+                title: detail.title,
+                cover_xl: detail.cover_xl,
+                artist: detail.artist,
+                nb_tracks: detail.nb_tracks,
+                tracks: DeezerTracksWrapper(data: complete)
+            )
         } catch {
             Logger.shared.log("[SongMetadata] Deezer album fetch failed for \(id): \(error)")
             return nil
         }
+    }
+
+    private static func fetchAllDeezerAlbumTracks(detail: DeezerAlbumDetail) async -> [DeezerSong] {
+        let albumReference = DeezerAlbumReference(id: detail.id, title: detail.title, cover_xl: detail.cover_xl)
+        var songs: [DeezerSong] = []
+        var index = 0
+        while index < 1000 {
+            guard let url = URL(string: "https://api.deezer.com/album/\(detail.id)/tracks?limit=100&index=\(index)"),
+                  let (data, _) = try? await SongMetadataNetworking.data(from: url),
+                  let page = try? JSONDecoder().decode(DeezerAlbumTracksPage.self, from: data),
+                  !page.data.isEmpty else {
+                break
+            }
+            songs.append(contentsOf: page.data.map {
+                DeezerSong(
+                    id: $0.id,
+                    title: $0.title,
+                    link: $0.link,
+                    preview: $0.preview,
+                    artist: $0.artist,
+                    album: albumReference,
+                    duration: $0.duration,
+                    explicit_lyrics: $0.explicit_lyrics,
+                    isrc: $0.isrc,
+                    rank: $0.rank,
+                    diskNumber: $0.disk_number
+                )
+            })
+            guard page.next != nil else { break }
+            index += 100
+        }
+        return songs
     }
 
     static func fetchDeezerPlaylist(id: Int) async -> DeezerPlaylistDetail? {

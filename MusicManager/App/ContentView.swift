@@ -198,6 +198,9 @@ struct ContentView: View {
                 handleRPPairingUpgradeImport(url: url)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ClearSongQueue"))) { _ in
+            songs.removeAll()
+        }
         .onReceive(DownloadViewModel.shared.$emittedSongs) { emitted in
             deliverEmittedSongs(emitted)
         }
@@ -233,6 +236,7 @@ struct ContentView: View {
             }
             
             restorePersistedSongQueueIfNeeded()
+            DownloadViewModel.shared.updateInjectionQueue(songs)
             checkPendingInjections()
             checkForAppUpdate()
         }
@@ -268,6 +272,9 @@ struct ContentView: View {
             } else if newPhase == .background {
                 manager.stopHeartbeat()
             }
+        }
+        .onChange(of: songs.map(\.id)) { _ in
+            DownloadViewModel.shared.updateInjectionQueue(songs)
         }
         .onChange(of: songsPersistenceSignature) { _ in
             persistSongQueue(songs)

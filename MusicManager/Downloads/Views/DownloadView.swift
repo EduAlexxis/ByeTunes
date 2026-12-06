@@ -776,6 +776,15 @@ struct DownloadView: View {
                             ScrollView {
                                 VStack(spacing: 10) {
                                     ForEach(Array(albumSelection.tracks.enumerated()), id: \.element.id) { index, track in
+                                        if let disc = discHeaderNumber(at: index) {
+                                            Text("Disc \(disc)")
+                                                .font(.footnote.weight(.semibold))
+                                                .foregroundStyle(.secondary)
+                                                .textCase(.uppercase)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(.horizontal, 4)
+                                                .padding(.top, index == 0 ? 0 : 8)
+                                        }
                                         HStack(spacing: 8) {
                                         Button {
                                             toggleAlbumTrackSelection(track)
@@ -914,6 +923,17 @@ struct DownloadView: View {
             albumSelection.isLoading = false
             albumSelection.errorText = tracks.isEmpty ? "Could not load tracks for \(album.name)." : nil
         }
+    }
+
+    private func discHeaderNumber(at index: Int) -> Int? {
+        let tracks = albumSelection.tracks
+        guard tracks.indices.contains(index),
+              Set(tracks.compactMap(\.discNumber)).count > 1,
+              let disc = tracks[index].discNumber else {
+            return nil
+        }
+        if index == 0 { return disc }
+        return tracks[index - 1].discNumber == disc ? nil : disc
     }
 
     private func presentPlaylistSelection(for playlist: DownloadAlbum) {

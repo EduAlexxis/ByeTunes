@@ -32,6 +32,8 @@ actor AppleMusicAPI {
         let releaseDate: String?
         let trackNumber: Int?
         let discNumber: Int?
+        var discCount: Int? = nil
+        var trackCount: Int? = nil
         let durationInMillis: Int?
         let isAppleDigitalMaster: Bool?
         let isMasteredForItunes: Bool?
@@ -217,6 +219,16 @@ actor AppleMusicAPI {
 
     private struct PublicAlbumPageData: Decodable {
         let sections: [PublicAlbumPageSection]
+
+        var trackItems: [PublicAlbumPageItem] {
+            let lockups = sections.filter { ($0.itemKind ?? "").contains("trackLockup") }
+            if !lockups.isEmpty {
+                return lockups.flatMap { $0.items ?? [] }
+            }
+            return sections
+                .first(where: { ($0.id ?? "").contains("track-list") })?
+                .items ?? []
+        }
     }
 
     private struct PublicAlbumPageSection: Decodable {
@@ -534,9 +546,9 @@ actor AppleMusicAPI {
         let fallbackArtwork = mapPublicArtwork(headerItem?.artwork?.dictionary)
         let audioTraits = traits(from: headerItem?.audioBadges)
 
-        let trackItems = node.data.sections
-            .first(where: { ($0.id ?? "").contains("track-list") || ($0.itemKind ?? "").contains("trackLockup") })?
-            .items ?? []
+        let trackItems = node.data.trackItems
+        let totalDiscs = trackItems.compactMap { $0.discNumber }.max()
+        let tracksPerDisc = Dictionary(grouping: trackItems, by: { $0.discNumber ?? 1 }).mapValues(\.count)
 
         return trackItems.compactMap { item in
             guard let trackID = item.contentDescriptor?.identifiers?.storeAdamID,
@@ -572,6 +584,8 @@ actor AppleMusicAPI {
                     releaseDate: releaseDate,
                     trackNumber: item.trackNumber,
                     discNumber: item.discNumber,
+                    discCount: totalDiscs,
+                    trackCount: tracksPerDisc[item.discNumber ?? 1],
                     durationInMillis: item.duration,
                     isAppleDigitalMaster: headerItem?.audioBadges?.digitalMaster ?? false,
                     isMasteredForItunes: headerItem?.audioBadges?.digitalMaster ?? false,
@@ -627,9 +641,7 @@ actor AppleMusicAPI {
         let playlistURL = node.intent?.contentDescriptor?.url ?? headerItem?.contentDescriptor?.url ?? (urlHint ?? fallbackURL)
         let fallbackArtwork = mapPublicArtwork(headerItem?.artwork?.dictionary)
 
-        let trackItems = node.data.sections
-            .first(where: { ($0.id ?? "").contains("track-list") || ($0.itemKind ?? "").contains("trackLockup") })?
-            .items ?? []
+        let trackItems = node.data.trackItems
 
         return trackItems.compactMap { item in
             guard let trackID = item.contentDescriptor?.identifiers?.storeAdamID,
@@ -831,9 +843,7 @@ actor AppleMusicAPI {
                 .items?
                 .first
 
-            let trackItems = sections
-                .first(where: { ($0.id ?? "").contains("track-list") || ($0.itemKind ?? "").contains("trackLockup") })?
-                .items ?? []
+            let trackItems = node.data.trackItems
 
             guard let matchedTrack = trackItems.first(where: {
                 $0.contentDescriptor?.identifiers?.storeAdamID == expectedTrackID ||
@@ -876,6 +886,8 @@ actor AppleMusicAPI {
                     releaseDate: releaseDate,
                     trackNumber: matchedTrack.trackNumber,
                     discNumber: matchedTrack.discNumber,
+                    discCount: trackItems.compactMap { $0.discNumber }.max(),
+                    trackCount: trackItems.filter { ($0.discNumber ?? 1) == (matchedTrack.discNumber ?? 1) }.count,
                     durationInMillis: matchedTrack.duration,
                     isAppleDigitalMaster: headerItem?.audioBadges?.digitalMaster ?? false,
                     isMasteredForItunes: headerItem?.audioBadges?.digitalMaster ?? false,

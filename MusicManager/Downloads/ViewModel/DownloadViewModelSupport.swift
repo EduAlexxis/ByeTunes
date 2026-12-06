@@ -92,6 +92,26 @@ extension DownloadViewModel {
         return "Download failed. Please try again."
     }
 
+    func updateInjectionQueue(_ songs: [SongMetadata]) {
+        injectionQueueEntries = songs.map {
+            InjectionQueueEntry(
+                title: DownloadSupport.normalizedSearchValue($0.title),
+                artist: $0.artist,
+                album: DownloadSupport.normalizedSearchValue($0.album)
+            )
+        }
+    }
+
+    func isInInjectionQueue(_ track: DownloadTrack) -> Bool {
+        guard !injectionQueueEntries.isEmpty else { return false }
+        let title = DownloadSupport.normalizedSearchValue(track.name)
+        let album = DownloadSupport.normalizedSearchValue(track.albumName)
+        return injectionQueueEntries.contains { entry in
+            guard entry.title == title, matchesArtistLine(track.artistLine, artistName: entry.artist) else { return false }
+            return entry.album == album || entry.album.contains(album) || album.contains(entry.album)
+        }
+    }
+
     func updateVisibleDownloadProgress(_ progress: Double, speedBps: Double, trackID: String) {
         guard activeDownloadTrackIDs.contains(trackID) else { return }
         downloadProgressByTrackID[trackID] = progress
@@ -193,7 +213,7 @@ extension DownloadViewModel {
             )
         }
 
-        let activeItems = items.filter { $0.isActive }
+        let activeItems = items.filter { $0.isActive && !metadataFetchingTrackIDs.contains($0.id) }
         let queuedItems = items.filter { $0.queueIndex != nil && !$0.isActive }
             .sorted { ($0.queueIndex ?? 0) < ($1.queueIndex ?? 0) }
         let doneItems = items.filter { $0.state == .done }

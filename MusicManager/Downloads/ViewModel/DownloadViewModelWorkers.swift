@@ -11,11 +11,19 @@ extension DownloadViewModel {
     func processQueueIfNeeded() async {
         guard !isPaused else { return }
 
-        while activeDownloadTrackIDs.count < maxConcurrentDownloads, !pendingQueue.isEmpty {
+        while downloadingTrackCount < maxConcurrentDownloads,
+              activeDownloadTrackIDs.count < maxConcurrentDownloads + Self.maxOverlappingMetadataLookups,
+              !pendingQueue.isEmpty {
             let track = pendingQueue.removeFirst()
-            log("Dequeued track \(track.id) (\(track.name)) remaining=\(pendingQueue.count) active=\(activeDownloadTrackIDs.count + 1)/\(maxConcurrentDownloads)")
+            log("Dequeued track \(track.id) (\(track.name)) remaining=\(pendingQueue.count) downloading=\(downloadingTrackCount + 1)/\(maxConcurrentDownloads) active=\(activeDownloadTrackIDs.count + 1)")
             startForegroundWorker(for: track)
         }
+    }
+
+    static let maxOverlappingMetadataLookups = 2
+
+    var downloadingTrackCount: Int {
+        activeDownloadTrackIDs.subtracting(metadataFetchingTrackIDs).count
     }
 
     func startForegroundWorker(for track: DownloadTrack) {
@@ -101,7 +109,11 @@ extension DownloadViewModel {
             errorText = ServerStatusStore.shared.blockedDownloadMessage
             return 0
         }
-        let validTracks = tracks.filter { canEnqueue(trackID: $0.id) }
+        let candidates = tracks.filter { canEnqueue(trackID: $0.id) }
+        let validTracks = candidates.filter { !isInInjectionQueue($0) }
+        if validTracks.count < candidates.count {
+            log("Skipped \(candidates.count - validTracks.count) track(s) already in the injection queue")
+        }
         guard !validTracks.isEmpty else { return 0 }
 
         if totalQueueCount == completedQueueCount && activeDownloadTrackIDs.isEmpty && pendingQueue.isEmpty {
@@ -170,8 +182,17 @@ extension DownloadViewModel {
         log("Finalizing \(track.id) via \(backendLabel) from \(fileURL.lastPathComponent)")
         var song = try await SongMetadata.fromURL(fileURL)
         metadataFetchingTrackIDs.insert(track.id)
+        downloadProgressByTrackID[track.id] = 1
+        downloadSpeedByTrackID[track.id] = 0
+        if !isPaused {
+            Task { await processQueueIfNeeded() }
+        }
         song = await enrichDownloadedSong(song, sourceTrack: track)
         song = persistDownloadedSongIfNeeded(song)
+        if let artwork = song.artworkData {
+            song.artworkPreviewData = SongMetadata.makeArtworkPreviewData(from: artwork)
+        }
+        song.offloadArtwork()
         emittedSongs.append(song)
         metadataFetchingTrackIDs.remove(track.id)
         trackStates[track.id] = .done

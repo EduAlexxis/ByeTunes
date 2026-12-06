@@ -21,7 +21,7 @@ final class DownloadViewModel: ObservableObject {
     // MARK: - Queue State
     var foregroundWorkerTasks: [String: Task<Void, Never>] = [:]
     var maxConcurrentDownloads: Int {
-        isLosslessDownloadFormat ? 1 : 2
+        2
     }
     var isLosslessDownloadFormat: Bool {
         let format = desiredDownloadFormat().lowercased()
@@ -84,6 +84,7 @@ final class DownloadViewModel: ObservableObject {
     var previewStatusObserver: NSKeyValueObservation?
     var cachedPreviewURLs: [String: URL] = [:]
     var metadataFetchingTrackIDs = Set<String>()
+    var injectionQueueEntries: [InjectionQueueEntry] = []
 
     var backgroundDownloadsEnabled: Bool {
         UserDefaults.standard.bool(forKey: "backgroundDownloadsEnabled")
