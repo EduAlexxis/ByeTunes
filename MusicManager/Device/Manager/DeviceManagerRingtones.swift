@@ -12,6 +12,10 @@ extension DeviceManager {
         
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
+            guard self.ensureActiveTransport(reason: "injecting ringtones") else {
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
             let dbVersion = self.getDatabaseVersion()
             let requiresRingtoneDBEntries = dbVersion.major <= 18
             let primaryRoot = "/iTunes_Control/Ringtones"
@@ -156,6 +160,10 @@ extension DeviceManager {
             if requiresRingtoneDBEntries && !uploadedRingtones.isEmpty {
                 progress("Updating ringtone database...")
                 Logger.shared.log("[Ringtone-DB] iOS \(dbVersion.major) detected: inserting DB rows for \(uploadedRingtones.count) ringtone(s)")
+                if self.killMusicBeforeInjectEnabled {
+                    let killed = self.terminateMusicAppIfRunning()
+                    Logger.shared.log("[SyncLifecycle] Music pre-kill for ringtones \(killed ? "completed" : "skipped/failed")")
+                }
                 
                 var dbData: Data?
                 var walData: Data?
