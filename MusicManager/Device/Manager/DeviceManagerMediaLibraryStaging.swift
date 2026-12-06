@@ -315,6 +315,31 @@ extension DeviceManager {
         } ?? false
     }
     
+    func librarySnapshotPassesIntegrity(dbData: Data?, walData: Data?, shmData: Data?) -> Bool {
+        withStagedMediaLibrary(dbData: dbData, walData: walData, shmData: shmData, label: "library_integrity") { dbURL in
+            var db: OpaquePointer?
+            guard sqlite3_open(dbURL.path, &db) == SQLITE_OK else {
+                if db != nil { sqlite3_close(db) }
+                return false
+            }
+            defer { sqlite3_close(db) }
+
+            sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil)
+
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "PRAGMA quick_check", -1, &stmt, nil) == SQLITE_OK else {
+                if stmt != nil { sqlite3_finalize(stmt) }
+                return false
+            }
+            defer { sqlite3_finalize(stmt) }
+
+            guard sqlite3_step(stmt) == SQLITE_ROW, let text = sqlite3_column_text(stmt, 0) else {
+                return false
+            }
+            return String(cString: text) == "ok"
+        } ?? false
+    }
+
     func cleanUpOrphanedFiles(validFilenames: Set<String>, musicDir: String, completion: @escaping (Int) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var afc: AfcClientHandle?

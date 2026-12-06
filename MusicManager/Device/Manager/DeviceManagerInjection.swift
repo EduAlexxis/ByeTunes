@@ -47,6 +47,7 @@ extension DeviceManager {
                     Logger.shared.log("[DeviceManager] Batch Mode: Preserving song with fallback metadata '\(song.title)'")
                 }
 
+                song.hydrateArtworkFromDisk()
                 if song.artworkData == nil {
                     let semaphore = DispatchSemaphore(value: 0)
                     var extractedArtwork: Data?
@@ -112,43 +113,58 @@ extension DeviceManager {
             progress("Checking for existing library...")
             Logger.shared.log("[DeviceManager] Step 1: Downloading existing database")
 
-            let semaphoreDownload = DispatchSemaphore(value: 0)
             var existingDbData: Data?
             var walData: Data?
             var shmData: Data?
+            let maxSnapshotAttempts = 3
+            var snapshotAttempt = 0
 
-            self.downloadFileFromDevice(remotePath: "/iTunes_Control/iTunes/MediaLibrary.sqlitedb") { data in
-                existingDbData = data
-                semaphoreDownload.signal()
-            }
-            guard self.awaitAFCOperation(semaphoreDownload, timeoutSeconds: 180, step: "Downloading library database") else {
-                progress("Error: Device connection stalled. Try again.")
-                DispatchQueue.main.async { completion(false) }
-                return
-            }
+            while true {
+                snapshotAttempt += 1
+                existingDbData = nil
+                walData = nil
+                shmData = nil
 
+                let semaphoreDownload = DispatchSemaphore(value: 0)
+                self.downloadFileFromDevice(remotePath: "/iTunes_Control/iTunes/MediaLibrary.sqlitedb") { data in
+                    existingDbData = data
+                    semaphoreDownload.signal()
+                }
+                guard self.awaitAFCOperation(semaphoreDownload, timeoutSeconds: 180, step: "Downloading library database") else {
+                    progress("Error: Device connection stalled. Try again.")
+                    DispatchQueue.main.async { completion(false) }
+                    return
+                }
 
-            let semWal = DispatchSemaphore(value: 0)
-            self.downloadFileFromDevice(remotePath: "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal") { data in
-                walData = data
-                semWal.signal()
-            }
-            guard self.awaitAFCOperation(semWal, timeoutSeconds: 120, step: "Downloading library WAL") else {
-                progress("Error: Device connection stalled. Try again.")
-                DispatchQueue.main.async { completion(false) }
-                return
-            }
+                let semWal = DispatchSemaphore(value: 0)
+                self.downloadFileFromDevice(remotePath: "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal") { data in
+                    walData = data
+                    semWal.signal()
+                }
+                guard self.awaitAFCOperation(semWal, timeoutSeconds: 120, step: "Downloading library WAL") else {
+                    progress("Error: Device connection stalled. Try again.")
+                    DispatchQueue.main.async { completion(false) }
+                    return
+                }
 
+                let semShm = DispatchSemaphore(value: 0)
+                self.downloadFileFromDevice(remotePath: "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm") { data in
+                    shmData = data
+                    semShm.signal()
+                }
+                guard self.awaitAFCOperation(semShm, timeoutSeconds: 120, step: "Downloading library SHM") else {
+                    progress("Error: Device connection stalled. Try again.")
+                    DispatchQueue.main.async { completion(false) }
+                    return
+                }
 
-            let semShm = DispatchSemaphore(value: 0)
-            self.downloadFileFromDevice(remotePath: "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm") { data in
-                shmData = data
-                semShm.signal()
-            }
-            guard self.awaitAFCOperation(semShm, timeoutSeconds: 120, step: "Downloading library SHM") else {
-                progress("Error: Device connection stalled. Try again.")
-                DispatchQueue.main.async { completion(false) }
-                return
+                guard existingDbData != nil, snapshotAttempt < maxSnapshotAttempts else { break }
+                if self.librarySnapshotPassesIntegrity(dbData: existingDbData, walData: walData, shmData: shmData) {
+                    break
+                }
+                Logger.shared.log("[DeviceManager] Library snapshot failed integrity check on attempt \(snapshotAttempt)/\(maxSnapshotAttempts) (db=\(existingDbData?.count ?? 0), wal=\(walData?.count ?? 0), shm=\(shmData?.count ?? 0)) — the library may have been written while it was copied. Re-reading.")
+                progress("Library was busy, reading it again (\(snapshotAttempt)/\(maxSnapshotAttempts))...")
+                Thread.sleep(forTimeInterval: 3)
             }
 
             let hasExistingLibrary = self.hasUsableExistingLibrary(dbData: existingDbData, walData: walData, shmData: shmData)
@@ -424,6 +440,7 @@ extension DeviceManager {
                 }
                 if song.artist.isEmpty { song.artist = "Unknown Artist" }
                 if song.album.isEmpty { song.album = "Unknown Album" }
+                song.hydrateArtworkFromDisk()
                 if song.artworkData == nil {
                     let semaphore = DispatchSemaphore(value: 0)
                     var extractedArtwork: Data?
