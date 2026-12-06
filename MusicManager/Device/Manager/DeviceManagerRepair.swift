@@ -107,7 +107,6 @@ extension DeviceManager {
         }
     }
     
-    /// Names in a device folder: empty if the folder doesn't exist, nil if it couldn't be read.
     private func directoryNames(_ path: String, afc: AfcClientHandle?) -> [String]? {
         var entries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
         var count = 0
@@ -251,7 +250,6 @@ extension DeviceManager {
             }
         }
         
-        // Anything missing from these lists gets deleted below, so stop if a folder can't be read.
         let unreadableFolder = "Could not read the music folders on the device. Nothing was changed."
         var deviceAudioFiles: [String: String] = [:]
         guard let musicFolders = directoryNames("/iTunes_Control/Music", afc: afc) else {

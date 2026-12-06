@@ -61,7 +61,6 @@ struct MediaLibraryBuilderTests {
         )
     }
 
-    /// Music stores dates as seconds since 2001.
     private func isRecent(_ date: Int) -> Bool {
         abs(date - Int(Date().timeIntervalSinceReferenceDate)) < 60
     }

@@ -60,7 +60,6 @@ class MediaLibraryBuilder {
         return sqlite3_exec(db, "RELEASE delete_item_rows", nil, nil, nil) == SQLITE_OK
     }
 
-    /// Filenames of songs stored in iTunes_Control/Music. Apple Music keeps its own files in other folders.
     nonisolated static func musicFolderLocations(db: OpaquePointer?) -> [Int64: String] {
         var locations: [Int64: String] = [:]
         var stmt: OpaquePointer?
@@ -81,8 +80,6 @@ class MediaLibraryBuilder {
         return locations
     }
 
-    /// Music stores dates as seconds since 2001. Older ByeTunes versions wrote seconds since 1970,
-    /// which Music reads as about 31 years in the future.
     static func fixFutureDates(db: OpaquePointer?) throws {
         let tomorrow = Int(Date().timeIntervalSinceReferenceDate) + 86_400
         let offset = Int(Date.timeIntervalBetween1970AndReferenceDate)
