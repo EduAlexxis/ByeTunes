@@ -10,9 +10,7 @@ extension SettingsView {
                 .tracking(0.5)
 
             VStack(spacing: 0) {
-                NavigationLink {
-                    StorageScreen()
-                } label: {
+                settingsLink(.storage) {
                     HStack {
                         Image(systemName: "internaldrive")
                             .font(.body)

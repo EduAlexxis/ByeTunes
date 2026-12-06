@@ -8,6 +8,7 @@ struct SettingsView: View {
     @ObservedObject var manager: DeviceManager
     @Binding var status: String
 
+    @State var selectedDestination: SettingsDestination?
     @State var showingPairingPicker = false
     @State var showingDownloadFolderPicker = false
     @State var showingDeleteAlert = false
@@ -40,7 +41,86 @@ struct SettingsView: View {
 
     // MARK: - Body
     var body: some View {
-        NavigationStack {
+        GeometryReader { geo in
+            if geo.size.width >= 700 {
+                wideBody(width: geo.size.width)
+            } else {
+                NavigationStack {
+                    settingsContent
+                }
+            }
+        }
+    }
+
+    private func wideBody(width: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            settingsContent
+                .environment(\.settingsIsWide, true)
+                .frame(width: min(max(width * 0.46, 340), 460))
+            Divider()
+            NavigationStack {
+                if let selectedDestination {
+                    destinationView(selectedDestination)
+                } else {
+                    VStack(spacing: 10) {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 40, weight: .light))
+                            .foregroundColor(Color(.systemGray3))
+                        Text("Choose a setting")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.systemGroupedBackground))
+                }
+            }
+            .id(selectedDestination)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    func destinationView(_ destination: SettingsDestination) -> some View {
+        switch destination {
+        case .libraryTools:
+            LibraryRepairView(manager: manager, status: $status)
+        case .downloads:
+            DownloaderSettingsScreen(
+                metadataSource: $metadataSource,
+                autofetchMetadata: $autofetchMetadata,
+                keepLocalMetadataForLocalFiles: $keepLocalMetadataForLocalFiles,
+                fetchLyrics: $fetchLyrics,
+                appleSubscriptionLyrics: $appleSubscriptionLyrics,
+                storeRegion: $storeRegion,
+                appleRichMetadata: $appleRichMetadata,
+                downloadSearchProvider: $downloadSearchProvider,
+                keepDownloadedSongs: $keepDownloadedSongs,
+                tagKeptDownloadedSongs: $tagKeptDownloadedSongs,
+                backgroundDownloadsEnabled: $backgroundDownloadsEnabled,
+                showingDownloadFolderPicker: $showingDownloadFolderPicker,
+                yoinkifyFormat: $yoinkifyFormat,
+                downloadFolderSubtitle: downloadFolderSubtitle
+            )
+        case .deviceLibrary:
+            DeviceLibraryBrowserView(manager: manager)
+        case .backup:
+            BackupRestoreView(manager: manager)
+        case .storage:
+            StorageScreen()
+        }
+    }
+
+    @ViewBuilder
+    func settingsLink<Label: View>(_ destination: SettingsDestination, @ViewBuilder label: @escaping () -> Label) -> some View {
+        SettingsLinkRow(
+            destination: destination,
+            selection: $selectedDestination,
+            content: { destinationView(destination) },
+            label: label
+        )
+    }
+
+    private var settingsContent: some View {
         ZStack(alignment: .bottom) {
 
         ZStack(alignment: .bottom) {
@@ -53,7 +133,7 @@ struct SettingsView: View {
 
                 Text("Settings")
                     .font(.system(size: 34, weight: .bold))
-                    .padding(.top, 8)
+                    .padding(.top, 8 + max(0, 28 - proxy.safeAreaInsets.top))
 
                 connectionSection
 
@@ -155,6 +235,50 @@ struct SettingsView: View {
 
         }
         .animation(.spring(), value: showToast)
+    }
+}
+
+enum SettingsDestination: Hashable {
+    case libraryTools
+    case downloads
+    case deviceLibrary
+    case backup
+    case storage
+}
+
+private struct SettingsIsWideKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var settingsIsWide: Bool {
+        get { self[SettingsIsWideKey.self] }
+        set { self[SettingsIsWideKey.self] = newValue }
+    }
+}
+
+struct SettingsLinkRow<Content: View, Label: View>: View {
+    let destination: SettingsDestination
+    @Binding var selection: SettingsDestination?
+    let content: () -> Content
+    let label: () -> Label
+    @Environment(\.settingsIsWide) private var isWide
+
+    var body: some View {
+        if isWide {
+            Button {
+                selection = destination
+            } label: {
+                label()
+                    .background(selection == destination ? Color.accentColor.opacity(0.12) : Color.clear)
+            }
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink {
+                content()
+            } label: {
+                label()
+            }
         }
     }
 }

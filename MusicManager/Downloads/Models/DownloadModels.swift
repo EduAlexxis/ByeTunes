@@ -270,6 +270,7 @@ struct DownloadQueueSnapshot {
         let name: String
         let artist: String
         let album: String
+        let artworkURL: URL?
         let state: DownloadTrackState
         let isActive: Bool
         let progress: Double

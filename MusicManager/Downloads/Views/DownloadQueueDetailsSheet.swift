@@ -9,6 +9,7 @@ import SafariServices
 struct DownloadQueueDetailsSheet: View {
     @ObservedObject var vm: DownloadViewModel
     @Environment(\.dismiss) private var dismiss
+    var onClose: (() -> Void)? = nil
     @State private var spotifySearchItem: DownloadQueueSnapshot.Item?
     @State private var deezerSearchItem: DownloadQueueSnapshot.Item?
     @State private var copiedItemID: String?
@@ -65,185 +66,11 @@ struct DownloadQueueDetailsSheet: View {
     var body: some View {
         let snapshot = vm.queueSnapshot()
 
-        NavigationStack {
-            List {
-                Section {
-                    HStack(spacing: 12) {
-                        DownloadQueueIndicator(
-                            progress: snapshot.aggregateProgress,
-                            label: snapshot.queueCounterText,
-                            symbol: vm.queueIndicatorSymbol
-                        )
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Download Queue")
-                                .font(.headline)
-                            
-                            HStack(spacing: 8) {
-                                if vm.isPaused {
-                                    Button {
-                                        vm.resumeQueue()
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "play.fill")
-                                                .font(.caption)
-                                            Text("Resume")
-                                                .font(.caption.weight(.semibold))
-                                        }
-                                        .foregroundColor(.green)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(
-                                            Capsule()
-                                                .stroke(Color.green.opacity(0.4), lineWidth: 1)
-                                                .background(Color.green.opacity(0.08).clipShape(Capsule()))
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                } else if vm.shouldShowPauseButton {
-                                    Button {
-                                        vm.pauseQueue()
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "pause.fill")
-                                                .font(.caption)
-                                            Text("Pause")
-                                                .font(.caption.weight(.semibold))
-                                        }
-                                        .foregroundColor(.accentColor)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(
-                                            Capsule()
-                                                .stroke(Color.accentColor.opacity(0.4), lineWidth: 1)
-                                                .background(Color.accentColor.opacity(0.08).clipShape(Capsule()))
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                                
-                                if vm.shouldShowCancelButton {
-                                    Button {
-                                        vm.cancelQueue()
-                                    } label: {
-                                        HStack(spacing: 4) {
-                                            Image(systemName: "xmark.circle.fill")
-                                                .font(.caption)
-                                            Text("Cancel All")
-                                                .font(.caption.weight(.semibold))
-                                        }
-                                        .foregroundColor(.red)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(
-                                            Capsule()
-                                                .stroke(Color.red.opacity(0.4), lineWidth: 1)
-                                                .background(Color.red.opacity(0.08).clipShape(Capsule()))
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.vertical, 4)
-
-                    if !snapshot.activeItems.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(snapshot.activeItems.count > 1 ? "Overall Progress" : "Current Progress")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text("\(Int(snapshot.aggregateProgress * 100))%")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                            ProgressView(value: snapshot.aggregateProgress)
-                                .tint(.accentColor)
-                            HStack {
-                                Text("Speed")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Text(formattedSpeed(snapshot.aggregateSpeedBps))
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.top, 6)
-                    }
-                }
-
-                if !snapshot.activeItems.isEmpty {
-                    Section("In Progress") {
-                        ForEach(snapshot.activeItems) { item in
-                            queueRow(item)
-                        }
-                    }
-                }
-
-                if !snapshot.queuedItems.isEmpty {
-                    Section("Queued") {
-                        ForEach(snapshot.queuedItems) { item in
-                            queueRow(item)
-                        }
-                        .onDelete { offsets in
-                            let ids = offsets.map { snapshot.queuedItems[$0].id }
-                            DispatchQueue.main.async {
-                                for id in ids {
-                                    vm.removeQueued(trackID: id)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if !snapshot.doneItems.isEmpty {
-                    Section {
-                        ForEach(snapshot.doneItems) { item in
-                            queueRow(item)
-                        }
-                    } header: {
-                        HStack {
-                            Text("Completed")
-                            Spacer()
-                            Button("Clear All") {
-                                vm.clearCompleted()
-                            }
-                        }
-                    }
-                }
-
-                if !snapshot.failedItems.isEmpty {
-                    Section {
-                        ForEach(snapshot.failedItems) { item in
-                            queueRow(item)
-                        }
-                        .onDelete { offsets in
-                            let ids = offsets.map { snapshot.failedItems[$0].id }
-                            DispatchQueue.main.async {
-                                for id in ids {
-                                    vm.removeFailed(trackID: id)
-                                }
-                            }
-                        }
-                    } header: {
-                        HStack {
-                            Text("Failed")
-                            Spacer()
-                            Button("Clear All") {
-                                vm.clearAllFailed()
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Queue Details")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Done") { dismiss() }
-                }
+        Group {
+            if onClose == nil {
+                NavigationStack { queueList(snapshot) }
+            } else {
+                queueList(snapshot)
             }
         }
         .sheet(item: $spotifySearchItem) { item in
@@ -314,39 +141,268 @@ struct DownloadQueueDetailsSheet: View {
         }
     }
 
+    private var backgroundNote: some View {
+        Text("Downloads continue in the background.")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private func queueList(_ snapshot: DownloadQueueSnapshot) -> some View {
+        if onClose == nil {
+            queueListContent(snapshot)
+        } else {
+            VStack(spacing: 0) {
+                queueListContent(snapshot)
+                if showsBackgroundNote(snapshot) {
+                    backgroundNote
+                }
+            }
+            .background(Color(.systemGroupedBackground))
+        }
+    }
+
+    @ViewBuilder
+    private func queueListContent(_ snapshot: DownloadQueueSnapshot) -> some View {
+    List {
+        Section {
+            HStack(spacing: 12) {
+                DownloadQueueIndicator(
+                    progress: snapshot.aggregateProgress,
+                    label: snapshot.queueCounterText,
+                    symbol: vm.queueIndicatorSymbol
+                )
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Download Queue")
+                        .font(.headline)
+                    Text(queueSummaryText(snapshot))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    
+                    HStack(spacing: 8) {
+                        if vm.isPaused {
+                            Button {
+                                vm.resumeQueue()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "play.fill")
+                                        .font(.caption)
+                                    Text("Resume")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundColor(.green)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(
+                                    Capsule()
+                                        .stroke(Color.green.opacity(0.4), lineWidth: 1)
+                                        .background(Color.green.opacity(0.08).clipShape(Capsule()))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        } else if vm.shouldShowPauseButton {
+                            Button {
+                                vm.pauseQueue()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "pause.fill")
+                                        .font(.caption)
+                                    Text("Pause")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundColor(.accentColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(
+                                    Capsule()
+                                        .stroke(Color.accentColor.opacity(0.4), lineWidth: 1)
+                                        .background(Color.accentColor.opacity(0.08).clipShape(Capsule()))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        
+                        if vm.shouldShowCancelButton {
+                            Button {
+                                vm.cancelQueue()
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption)
+                                    Text("Cancel All")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .foregroundColor(.red)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(
+                                    Capsule()
+                                        .stroke(Color.red.opacity(0.4), lineWidth: 1)
+                                        .background(Color.red.opacity(0.08).clipShape(Capsule()))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+
+        }
+
+        if snapshot.activeItems.isEmpty && snapshot.queuedItems.isEmpty && snapshot.doneItems.isEmpty && snapshot.failedItems.isEmpty {
+            Section {
+                VStack(spacing: 14) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 48, weight: .light))
+                        .foregroundColor(Color(.systemGray3))
+                    VStack(spacing: 4) {
+                        Text("Your queue is empty")
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                        Text("Songs you download will show up here.")
+                            .font(.subheadline)
+                            .foregroundStyle(Color(.systemGray))
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 56)
+                .listRowBackground(Color.clear)
+            }
+        }
+
+        if !snapshot.activeItems.isEmpty {
+            Section {
+                ForEach(snapshot.activeItems) { item in
+                    queueRow(item)
+                }
+            } header: {
+                sectionTitle("Downloading")
+            }
+        }
+
+        if !snapshot.queuedItems.isEmpty {
+            Section {
+                ForEach(snapshot.queuedItems) { item in
+                    queueRow(item)
+                }
+                .onDelete { offsets in
+                    let ids = offsets.map { snapshot.queuedItems[$0].id }
+                    DispatchQueue.main.async {
+                        for id in ids {
+                            vm.removeQueued(trackID: id)
+                        }
+                    }
+                }
+            } header: {
+                sectionTitle("Queued", count: snapshot.queuedItems.count)
+            }
+        }
+
+        if !snapshot.doneItems.isEmpty {
+            Section {
+                ForEach(snapshot.doneItems) { item in
+                    queueRow(item)
+                }
+            } header: {
+                HStack {
+                    sectionTitle("Completed")
+                    Spacer()
+                    Button("Clear All") {
+                        vm.clearCompleted()
+                    }
+                }
+            }
+        }
+
+        if !snapshot.failedItems.isEmpty {
+            Section {
+                ForEach(snapshot.failedItems) { item in
+                    queueRow(item)
+                }
+                .onDelete { offsets in
+                    let ids = offsets.map { snapshot.failedItems[$0].id }
+                    DispatchQueue.main.async {
+                        for id in ids {
+                            vm.removeFailed(trackID: id)
+                        }
+                    }
+                }
+            } header: {
+                HStack {
+                    sectionTitle("Failed")
+                    Spacer()
+                    Button("Clear All") {
+                        vm.clearAllFailed()
+                    }
+                }
+            }
+        }
+    }
+    .listStyle(.insetGrouped)
+    .padding(.horizontal, onClose == nil ? 0 : 16)
+    .background(Color(.systemGroupedBackground))
+    .safeAreaInset(edge: .bottom) {
+        if onClose == nil && showsBackgroundNote(snapshot) {
+            backgroundNote
+        }
+    }
+    .safeAreaInset(edge: .top, spacing: 0) {
+        if let onClose {
+            HStack {
+                Text("Queue Details")
+                    .font(.title2.weight(.bold))
+                Spacer()
+                Button("Done") { onClose() }
+                    .font(.body.weight(.medium))
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(Color(.systemBackground)))
+                    .overlay(Capsule().stroke(Color(.systemGray5), lineWidth: 1))
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 8)
+            .background(Color(.systemGroupedBackground))
+        }
+    }
+    .navigationTitle("Queue Details")
+    .navigationBarTitleDisplayMode(.inline)
+    .toolbar(onClose == nil ? .automatic : .hidden, for: .navigationBar)
+    .toolbar {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Done") {
+                if let onClose { onClose() } else { dismiss() }
+            }
+        }
+    }
+    }
+
     @ViewBuilder
     private func queueRow(_ item: DownloadQueueSnapshot.Item) -> some View {
         HStack(spacing: 12) {
-            Group {
-                switch item.state {
-                case .downloading:
-                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(.blue)
-                case .queued:
-                    Image(systemName: "clock.fill").foregroundStyle(.orange)
-                case .done:
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                case .failed:
-                    Button {
-                        vm.retry(trackID: item.id)
-                    } label: {
-                        Image(systemName: "arrow.clockwise.circle.fill").foregroundStyle(.red)
+            AsyncImage(url: item.artworkURL) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFill()
+                default:
+                    ZStack {
+                        Color(.tertiarySystemFill)
+                        Image(systemName: "music.note")
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.plain)
-                case .idle:
-                    Image(systemName: "circle").foregroundStyle(.secondary)
                 }
             }
-            .font(.title3)
+            .frame(width: 52, height: 52)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.name)
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 Text(item.artist)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Text(item.album)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -389,21 +445,77 @@ struct DownloadQueueDetailsSheet: View {
                     }
                 }
                 if item.isActive, item.state == .downloading {
-                    ProgressView(value: item.progress)
-                        .tint(.accentColor)
-                        .padding(.top, 3)
+                    HStack(spacing: 10) {
+                        ProgressView(value: item.progress)
+                            .tint(.accentColor)
+                        Text("\(Int(item.progress * 100))%")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    .padding(.top, 3)
                 }
             }
 
             Spacer()
 
-            if let queueIndex = item.queueIndex, !item.isActive {
-                Text("#\(queueIndex + 1)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
+            switch item.state {
+            case .queued:
+                Image(systemName: "clock.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.orange.opacity(0.85)))
+            case .done:
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.green)
+            case .failed:
+                Button {
+                    vm.retry(trackID: item.id)
+                } label: {
+                    Image(systemName: "arrow.clockwise.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.red)
+                }
+                .buttonStyle(.plain)
+            case .downloading, .idle:
+                EmptyView()
             }
         }
         .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func sectionTitle(_ title: String, count: Int? = nil) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.title3.weight(.bold))
+                .foregroundStyle(.primary)
+            if let count {
+                Text("\(count)")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .textCase(nil)
+    }
+
+    private func queueSummaryText(_ snapshot: DownloadQueueSnapshot) -> String {
+        let downloading = snapshot.activeItems.count
+        let queued = snapshot.queuedItems.count
+        if vm.isPaused {
+            return queued > 0 ? "Paused · \(queued) queued" : "Paused"
+        }
+        if downloading == 0 && queued == 0 {
+            return "Nothing in the queue"
+        }
+        return "\(downloading) downloading · \(queued) queued"
+    }
+
+    private func showsBackgroundNote(_ snapshot: DownloadQueueSnapshot) -> Bool {
+        guard !snapshot.activeItems.isEmpty || !snapshot.queuedItems.isEmpty else { return false }
+        return PictureInPictureKeepAlive.shared.isEngaged && PictureInPictureKeepAlive.shared.isPictureInPictureEnabled
     }
 
     private func formattedSpeed(_ bps: Double) -> String {

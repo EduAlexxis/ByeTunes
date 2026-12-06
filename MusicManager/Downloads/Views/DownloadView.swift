@@ -38,21 +38,21 @@ struct DownloadView: View {
 
         var searchPlaceholder: String {
             switch self {
-            case .appleMusic: return "Search or paste an Apple music, Spotify or Deezer Link."
-            case .spotify: return "Search or paste a Spotify link"
+            case .appleMusic: return "Search or paste a link"
+            case .spotify: return "Search or paste a link"
             case .metadata: return "Search iTunes and Deezer"
             case .itunes: return "Search iTunes songs"
-            case .deezer: return "Search or paste a Deezer link"
+            case .deezer: return "Search or paste a link"
             }
         }
 
         var emptyStateSubtitle: String {
             switch self {
-            case .appleMusic: return "Search a song and tap download"
-            case .spotify: return "Search a song and tap download"
+            case .appleMusic: return "Search for a song and tap download"
+            case .spotify: return "Search for a song and tap download"
             case .metadata: return "Search iTunes and Deezer and tap download"
             case .itunes: return "Search iTunes and tap download"
-            case .deezer: return "Search Deezer and tap download"
+            case .deezer: return "Search for a song and tap download"
             }
         }
     }
@@ -85,6 +85,7 @@ struct DownloadView: View {
     @State private var query = ""
     @State private var selectedPage: ResultsPage = .songs
     @State private var showingQueueDetails = false
+    @State private var isWideScreen = false
     @State private var showingMaintenancePanel = false
     @State private var albumSelection = AlbumSelectionState()
     @State private var directTrackSelection: DirectTrackSelectionState?
@@ -109,6 +110,8 @@ struct DownloadView: View {
 
     var body: some View {
         NavigationStack {
+            GeometryReader { geo in
+            let isWide = geo.size.width >= 700
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 10) {
                     Text("Download")
@@ -125,49 +128,25 @@ struct DownloadView: View {
                     }
                     .buttonStyle(.plain)
                 }
-                .padding(.top, 0)
+                .padding(.top, max(0, 28 - geo.safeAreaInsets.top))
                 .padding(.horizontal, 20)
 
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField(searchProvider.searchPlaceholder, text: $query)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                        .onSubmit {
-                            if query.trimmingCharacters(in: .whitespacesAndNewlines) == "EduAlexxis" {
-                                query = ""
-                                showingMaintenancePanel = true
-                                return
-                            }
-                            Task { await vm.search(query: query, provider: searchProvider) }
-                        }
-
-                    if vm.isSearching {
-                        ProgressView()
-                            .scaleEffect(0.9)
-                    } else if !query.isEmpty {
-                        Button {
-                            query = ""
-                            vm.artistResults = []
-                            vm.songResults = []
-                            vm.albumResults = []
-                            vm.playlistResults = []
-                            vm.canLoadMoreSongs = false
-                            vm.canLoadMoreAlbums = false
-                            vm.canLoadMorePlaylists = false
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
+                if isWide {
+                    HStack(spacing: 16) {
+                        searchField
+                            .frame(maxWidth: .infinity)
+                        pageSwitcher
+                            .background(Color(uiColor: .secondarySystemGroupedBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .frame(maxWidth: .infinity)
+                            .opacity(hasAnyResults ? 1 : 0.5)
+                            .allowsHitTesting(hasAnyResults)
                     }
+                    .padding(.horizontal, 20)
+                } else {
+                    searchField
+                        .padding(.horizontal, 20)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 12)
-                .background(Color(uiColor: .secondarySystemGroupedBackground))
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .padding(.horizontal, 20)
                 if serverStatus.isVisible {
                     ServerStatusBanner(status: serverStatus.resolved, onDismiss: { serverStatus.dismissBanner() })
                 }
@@ -219,20 +198,30 @@ struct DownloadView: View {
                 } else {
                     ScrollView {
                         VStack(spacing: 0) {
-                            pageSwitcher
+                            if !isWide {
+                                pageSwitcher
+                            }
 
                             if selectedPage == .songs {
                                 if vm.songResults.isEmpty {
                                     emptyPage("No songs", subtitle: "No song matches for this search")
                                 } else {
-                                    ForEach(Array(vm.songResults.enumerated()), id: \.element.id) { index, track in
-                                        songRow(track)
-                                        if index < vm.songResults.count - 1 {
-                                            Divider().padding(.leading, 80)
+                                    if isWide {
+                                        resultColumns(vm.songResults) { track in
+                                            songRow(track)
+                                        }
+                                    } else {
+                                        ForEach(Array(vm.songResults.enumerated()), id: \.element.id) { index, track in
+                                            songRow(track)
+                                            if index < vm.songResults.count - 1 {
+                                                Divider().padding(.leading, 80)
+                                            }
                                         }
                                     }
                                     if vm.canLoadMoreSongs {
-                                        Divider().padding(.leading, 80)
+                                        if !isWide {
+                                            Divider().padding(.leading, 80)
+                                        }
                                         loadMoreButton(title: "Load More Songs", isLoading: vm.isLoadingMoreSongs) {
                                             Task { await vm.loadMoreSongs() }
                                         }
@@ -242,14 +231,22 @@ struct DownloadView: View {
                                 if vm.albumResults.isEmpty {
                                     emptyPage("No albums", subtitle: "No album matches for this search")
                                 } else {
-                                    ForEach(Array(vm.albumResults.enumerated()), id: \.element.id) { index, album in
-                                        albumRow(album)
-                                        if index < vm.albumResults.count - 1 {
-                                            Divider().padding(.leading, 80)
+                                    if isWide {
+                                        resultColumns(vm.albumResults) { album in
+                                            albumRow(album)
+                                        }
+                                    } else {
+                                        ForEach(Array(vm.albumResults.enumerated()), id: \.element.id) { index, album in
+                                            albumRow(album)
+                                            if index < vm.albumResults.count - 1 {
+                                                Divider().padding(.leading, 80)
+                                            }
                                         }
                                     }
                                     if vm.canLoadMoreAlbums {
-                                        Divider().padding(.leading, 80)
+                                        if !isWide {
+                                            Divider().padding(.leading, 80)
+                                        }
                                         loadMoreButton(title: "Load More Albums", isLoading: vm.isLoadingMoreAlbums) {
                                             Task { await vm.loadMoreAlbums() }
                                         }
@@ -259,14 +256,22 @@ struct DownloadView: View {
                                 if vm.playlistResults.isEmpty {
                                     emptyPage("No playlists", subtitle: "No playlist matches for this search")
                                 } else {
-                                    ForEach(Array(vm.playlistResults.enumerated()), id: \.element.id) { index, playlist in
-                                        playlistRow(playlist)
-                                        if index < vm.playlistResults.count - 1 {
-                                            Divider().padding(.leading, 80)
+                                    if isWide {
+                                        resultColumns(vm.playlistResults) { playlist in
+                                            playlistRow(playlist)
+                                        }
+                                    } else {
+                                        ForEach(Array(vm.playlistResults.enumerated()), id: \.element.id) { index, playlist in
+                                            playlistRow(playlist)
+                                            if index < vm.playlistResults.count - 1 {
+                                                Divider().padding(.leading, 80)
+                                            }
                                         }
                                     }
                                     if vm.canLoadMorePlaylists {
-                                        Divider().padding(.leading, 80)
+                                        if !isWide {
+                                            Divider().padding(.leading, 80)
+                                        }
                                         loadMoreButton(title: "Load More Playlists", isLoading: vm.isLoadingMorePlaylists) {
                                             Task { await vm.loadMorePlaylists() }
                                         }
@@ -277,11 +282,11 @@ struct DownloadView: View {
                         .padding(.bottom, resultsBottomInset)
                     }
                     .frame(maxHeight: .infinity)
-                    .background(Color(.systemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .background(isWide ? Color.clear : Color(.systemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: isWide ? 0 : 12))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12)
-                            .stroke(Color(.systemGray5), lineWidth: 1)
+                            .stroke(isWide ? Color.clear : Color(.systemGray5), lineWidth: 1)
                     )
                     .padding(.horizontal, 20)
                 }
@@ -289,6 +294,9 @@ struct DownloadView: View {
             .padding(.bottom, 40)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(.systemGroupedBackground))
+            .onAppear { isWideScreen = isWide }
+            .onChange(of: isWide) { isWideScreen = $0 }
+            }
         }
         .onAppear {
             if searchProviderRaw == "tidal" || searchProviderRaw == SearchProvider.spotify.rawValue {
@@ -337,8 +345,36 @@ struct DownloadView: View {
         .onAppear {
             Task { await serverStatus.refresh() }
         }
-        .sheet(isPresented: $showingQueueDetails) {
+        .sheet(isPresented: Binding(
+            get: { showingQueueDetails && !isWideScreen },
+            set: { showingQueueDetails = $0 }
+        )) {
             DownloadQueueDetailsSheet(vm: vm)
+        }
+        .overlay {
+            GeometryReader { geo in
+                if showingQueueDetails && isWideScreen {
+                    ZStack(alignment: .trailing) {
+                        Color.black.opacity(0.25)
+                            .ignoresSafeArea()
+                            .onTapGesture { showingQueueDetails = false }
+                            .transition(.opacity)
+                        DownloadQueueDetailsSheet(vm: vm, onClose: { showingQueueDetails = false })
+                            .frame(width: min(460, geo.size.width * 0.55))
+                            .background(Color(.systemGroupedBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                                    .stroke(Color(.separator), lineWidth: 1)
+                            )
+                            .shadow(color: Color.black.opacity(0.2), radius: 24, x: 0, y: 8)
+                            .padding(.vertical, 8)
+                            .padding(.trailing, 8)
+                            .transition(.move(edge: .trailing))
+                    }
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: showingQueueDetails)
         }
         .sheet(isPresented: $showingMaintenancePanel) {
             MaintenancePanelView()
@@ -403,6 +439,81 @@ struct DownloadView: View {
                 )
             }
         }
+    }
+
+    private var hasAnyResults: Bool {
+        !vm.songResults.isEmpty || !vm.albumResults.isEmpty || !vm.playlistResults.isEmpty
+    }
+
+    private var searchField: some View {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField(searchProvider.searchPlaceholder, text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .onSubmit {
+                            if query.trimmingCharacters(in: .whitespacesAndNewlines) == "EduAlexxis" {
+                                query = ""
+                                showingMaintenancePanel = true
+                                return
+                            }
+                            Task { await vm.search(query: query, provider: searchProvider) }
+                        }
+
+                    if vm.isSearching {
+                        ProgressView()
+                            .scaleEffect(0.9)
+                    } else if !query.isEmpty {
+                        Button {
+                            query = ""
+                            vm.artistResults = []
+                            vm.songResults = []
+                            vm.albumResults = []
+                            vm.playlistResults = []
+                            vm.canLoadMoreSongs = false
+                            vm.canLoadMoreAlbums = false
+                            vm.canLoadMorePlaylists = false
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func resultColumns<Item: Identifiable, Row: View>(_ items: [Item], @ViewBuilder row: @escaping (Item) -> Row) -> some View {
+        let left = items.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+        let right = items.enumerated().filter { $0.offset % 2 == 1 }.map(\.element)
+        HStack(alignment: .top, spacing: 16) {
+            resultColumn(left, row: row)
+            resultColumn(right, row: row)
+        }
+    }
+
+    @ViewBuilder
+    private func resultColumn<Item: Identifiable, Row: View>(_ items: [Item], @ViewBuilder row: @escaping (Item) -> Row) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                row(item)
+                if index < items.count - 1 {
+                    Divider().padding(.leading, 80)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .background(Color(.systemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(Color(.systemGray5), lineWidth: 1)
+        )
     }
 
     @ViewBuilder

@@ -12,9 +12,7 @@ extension SettingsView {
                 .tracking(0.5)
 
             VStack(spacing: 0) {
-                NavigationLink {
-                    LibraryRepairView(manager: manager, status: $status)
-                } label: {
+                settingsLink(.libraryTools) {
                     HStack {
                         Image(systemName: "wrench.and.screwdriver.fill")
                             .font(.body)
@@ -58,24 +56,7 @@ extension SettingsView {
                 .tracking(0.5)
 
             VStack(spacing: 0) {
-                NavigationLink {
-                    DownloaderSettingsScreen(
-                        metadataSource: $metadataSource,
-                        autofetchMetadata: $autofetchMetadata,
-                        keepLocalMetadataForLocalFiles: $keepLocalMetadataForLocalFiles,
-                        fetchLyrics: $fetchLyrics,
-                        appleSubscriptionLyrics: $appleSubscriptionLyrics,
-                        storeRegion: $storeRegion,
-                        appleRichMetadata: $appleRichMetadata,
-                        downloadSearchProvider: $downloadSearchProvider,
-                        keepDownloadedSongs: $keepDownloadedSongs,
-                        tagKeptDownloadedSongs: $tagKeptDownloadedSongs,
-                        backgroundDownloadsEnabled: $backgroundDownloadsEnabled,
-                        showingDownloadFolderPicker: $showingDownloadFolderPicker,
-                        yoinkifyFormat: $yoinkifyFormat,
-                        downloadFolderSubtitle: downloadFolderSubtitle
-                    )
-                } label: {
+                settingsLink(.downloads) {
                     HStack {
                         Image(systemName: "arrow.down.circle")
                             .font(.body)
@@ -118,9 +99,7 @@ extension SettingsView {
                 .tracking(0.5)
 
             VStack(spacing: 0) {
-                NavigationLink {
-                    DeviceLibraryBrowserView(manager: manager)
-                } label: {
+                settingsLink(.deviceLibrary) {
                     HStack {
                         Image(systemName: "music.note.list")
                             .font(.body)
@@ -167,9 +146,7 @@ extension SettingsView {
                 .tracking(0.5)
 
             VStack(spacing: 0) {
-                NavigationLink {
-                    BackupRestoreView(manager: manager)
-                } label: {
+                settingsLink(.backup) {
                     HStack {
                         Image(systemName: "archivebox.fill")
                             .font(.body)

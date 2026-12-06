@@ -102,6 +102,7 @@ struct MusicView: View {
                     wideLayout
                 } else {
                     compactLayout
+                        .padding(.top, max(0, 28 - geo.safeAreaInsets.top))
                 }
             }
             

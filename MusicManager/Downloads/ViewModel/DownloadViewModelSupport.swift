@@ -203,6 +203,7 @@ extension DownloadViewModel {
                     name: track.name,
                     artist: track.artistLine,
                     album: track.albumName,
+                    artworkURL: track.artworkURL,
                     state: state,
                     isActive: isActive,
                     progress: isActive ? (downloadProgressByTrackID[id] ?? 0) : 0,
