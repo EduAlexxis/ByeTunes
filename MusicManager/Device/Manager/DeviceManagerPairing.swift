@@ -51,8 +51,30 @@ extension DeviceManager {
             try FileManager.default.moveItem(at: tempURL, to: expectedPairingFile)
         }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: expectedPairingFile.path)
+        UserDefaults.standard.set("file", forKey: "pairingMethod")
 
         refreshExpectedPairingFileState()
+    }
+
+    var manualPairingFileName: String {
+        expectedPairingFile.lastPathComponent
+    }
+
+    static let manualFolderName = "pairing file"
+
+    func prepareManualPairingFolder() {
+        let folder = URL.documentsDirectory.appendingPathComponent(Self.manualFolderName)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    func manualPairingFileURL() -> URL? {
+        let name = manualPairingFileName
+        let documents = URL.documentsDirectory
+        let candidates = [
+            documents.appendingPathComponent(name),
+            documents.appendingPathComponent(Self.manualFolderName).appendingPathComponent(name)
+        ]
+        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     func validateExpectedPairingFile() -> Bool {

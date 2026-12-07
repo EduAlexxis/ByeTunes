@@ -194,6 +194,7 @@ class DeviceManager: ObservableObject {
         repairTokenLock.unlock()
     }
     var autoReconnectTimer: DispatchSourceTimer?
+    var pauseAutoReconnect = false
     var lastHeartbeatAttemptStartedAt: Date = .distantPast
     let autoReconnectCheckInterval: TimeInterval = 2
     let staleHeartbeatAttemptInterval: TimeInterval = 6
@@ -406,7 +407,7 @@ class DeviceManager: ObservableObject {
         timer.schedule(deadline: .now() + autoReconnectCheckInterval, repeating: autoReconnectCheckInterval)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            guard UIApplication.shared.applicationState == .active else { return }
+            guard UIApplication.shared.applicationState == .active, !self.pauseAutoReconnect else { return }
 
             self.refreshExpectedPairingFileState()
             guard self.hasValidExpectedPairingFile else {

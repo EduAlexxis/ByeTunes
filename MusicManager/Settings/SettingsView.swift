@@ -8,8 +8,10 @@ struct SettingsView: View {
     @ObservedObject var manager: DeviceManager
     @Binding var status: String
 
+    @AppStorage("pairingMethod") var pairingMethodRaw = "file"
     @State var selectedDestination: SettingsDestination?
     @State var showingPairingPicker = false
+    @State var showingOnDevicePairing = false
     @State var showingDownloadFolderPicker = false
     @State var showingDeleteAlert = false
 
@@ -112,6 +114,8 @@ struct SettingsView: View {
             StorageScreen()
         case .mobileDataHowTo:
             MobileDataHowToScreen()
+        case .pairingMethod:
+            PairingMethodScreen(manager: manager)
         }
     }
 
@@ -176,6 +180,9 @@ struct SettingsView: View {
                 .frame(width: proxy.size.width, alignment: .topLeading)
                 .clipped()
             }
+        }
+        .sheet(isPresented: $showingOnDevicePairing) {
+            OnDevicePairingSheet()
         }
         .sheet(isPresented: $showingPairingPicker) {
             DocumentPicker(types: [.data, .xml, .propertyList, .item]) { url in
@@ -252,6 +259,7 @@ enum SettingsDestination: Hashable {
     case backup
     case storage
     case mobileDataHowTo
+    case pairingMethod
 }
 
 private struct SettingsIsWideKey: EnvironmentKey {

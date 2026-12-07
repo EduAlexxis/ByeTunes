@@ -77,6 +77,9 @@ final class PictureInPictureKeepAlive: NSObject {
         }
         startFrameTimer(rendersFrames: usesPictureInPicture)
         isEngaged = true
+        if usesPictureInPicture {
+            Logger.shared.log("[PiP] Setup: \(PictureInPictureDiagnostics.describe(host: hostView, layer: displayLayer, controller: pipController))")
+        }
 
         if usesPictureInPicture {
             resignObserver = NotificationCenter.default.addObserver(
@@ -194,19 +197,7 @@ final class PictureInPictureKeepAlive: NSObject {
             timebase = newTimebase
         }
 
-        displayLayer.videoGravity = .resizeAspect
-        displayLayer.frame = CGRect(x: 0, y: 0, width: 2, height: 2)
-
-        let host = UIView(frame: CGRect(x: 0, y: 0, width: 2, height: 2))
-        host.isUserInteractionEnabled = false
-        host.layer.addSublayer(displayLayer)
-
-        let window = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }
-            .first(where: { $0.isKeyWindow })
-        window?.addSubview(host)
-        hostView = host
+        hostView = PictureInPictureSource.makeHost(for: displayLayer)
     }
 
     private func configureController() {
@@ -220,8 +211,12 @@ final class PictureInPictureKeepAlive: NSObject {
         controller.requiresLinearPlayback = true
         pipController = controller
 
-        possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) { _, change in
-            Logger.shared.log("[PiP] Possible: \(change.newValue ?? false)")
+        possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, change in
+            let possible = change.newValue ?? false
+            Task { @MainActor in
+                guard let self else { return }
+                Logger.shared.log("[PiP] Possible: \(possible) | \(PictureInPictureDiagnostics.describe(host: self.hostView, layer: self.displayLayer, controller: self.pipController))")
+            }
         }
     }
 
@@ -251,11 +246,11 @@ final class PictureInPictureKeepAlive: NSObject {
     private func startPictureInPictureIfPossible(reason: String) {
         guard let controller = pipController, !controller.isPictureInPictureActive else { return }
         guard controller.isPictureInPicturePossible else {
-            Logger.shared.log("[PiP] Cannot start (\(reason)): not possible yet")
+            Logger.shared.log("[PiP] Cannot start (\(reason)): not possible yet | \(PictureInPictureDiagnostics.describe(host: hostView, layer: displayLayer, controller: controller))")
             return
         }
         controller.startPictureInPicture()
-        Logger.shared.log("[PiP] Start requested (\(reason))")
+        Logger.shared.log("[PiP] Start requested (\(reason)) | \(PictureInPictureDiagnostics.describe(host: hostView, layer: displayLayer, controller: controller))")
     }
 
     private func renderFrame() {
@@ -297,8 +292,14 @@ extension PictureInPictureKeepAlive: AVPictureInPictureControllerDelegate {
         Logger.shared.log("[PiP] Window started")
     }
 
+    nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        Logger.shared.log("[PiP] Window will start")
+    }
+
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
-        Logger.shared.log("[PiP] Failed to start: \(error.localizedDescription)")
+        Task { @MainActor in
+            Logger.shared.log("[PiP] Failed to start: \(PictureInPictureDiagnostics.describe(error)) | \(PictureInPictureDiagnostics.describe(host: self.hostView, layer: self.displayLayer, controller: self.pipController))")
+        }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {

@@ -125,8 +125,13 @@ final class MobileDataMode: ObservableObject {
             while offerAnswer == nil && !cancelRequested {
                 try? await Task.sleep(nanoseconds: 150_000_000)
             }
-            let yes = offerAnswer ?? false
+            let answer = offerAnswer
             setPrompt(nil)
+            guard let yes = answer else {
+                cancelRequested = false
+                Logger.shared.log("[MobileData] Offer closed, nothing remembered")
+                return false
+            }
             guard yes else {
                 lock.lock()
                 declined = true

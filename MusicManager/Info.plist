@@ -53,10 +53,11 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Used only to keep downloads running while the app is in the background. Your location is never stored or shared.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Used to find your device's RemotePairing tunnel service on the local network when connecting over LocalDevVPN.</string>
+	<string>Used to find your device's RemotePairing tunnel service on the local network when connecting over LocalDevVPN, and to pair this iPhone with itself.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_remotepairing._tcp</string>
+		<string>_remotepairing-pairable-host._tcp</string>
 	</array>
 </dict>
 </plist>

@@ -213,11 +213,27 @@ extension DeviceManager {
                         self.dialAfterMobileGate(forceReconnect: forceReconnect, attempt: 0, completion: completion)
                     } else {
                         MobileDataMode.shared.endGate()
+                        DispatchQueue.main.async {
+                            if !self.heartbeatReady && self.connectionStatus != "Connecting..." {
+                                self.connectionStatus = "Waiting..."
+                            }
+                        }
                         completion?(false)
                     }
                 }
                 return
             }
+        }
+
+        if !userInitiated && !mobileGateCleared && !(heartbeatReady && hasActiveTransport) && NetworkLinks.current().mobileDataOnly {
+            logOnce("[MobileData] Automatic connect skipped on mobile data, waiting for the user", key: "mobile_auto_skip")
+            DispatchQueue.main.async {
+                if self.connectionStatus != "Connecting..." {
+                    self.connectionStatus = "Waiting..."
+                }
+            }
+            completion?(false)
+            return
         }
 
         reconnectCoordinationLock.lock()

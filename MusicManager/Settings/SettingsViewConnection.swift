@@ -3,6 +3,10 @@ import UniformTypeIdentifiers
 
 // MARK: - Connection
 extension SettingsView {
+    var isPairedOnDevice: Bool {
+        pairingMethodRaw == "onDevice" && manager.hasValidExpectedPairingFile
+    }
+
     var connectionSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("CONNECTION")
@@ -13,32 +17,121 @@ extension SettingsView {
 
             VStack(spacing: 0) {
 
-                Button {
-                    showingPairingPicker = true
-                } label: {
-                    HStack {
-                        Image(systemName: "link")
-                            .font(.body)
-                            .foregroundColor(.primary)
-                            .frame(width: 28)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(manager.expectedPairingFileTitle)
+                if !isPairedOnDevice {
+                    Button {
+                        showingPairingPicker = true
+                    } label: {
+                        HStack {
+                            Image(systemName: "link")
                                 .font(.body)
                                 .foregroundColor(.primary)
-                            Text(manager.connectionStatus)
+                                .frame(width: 28)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(manager.expectedPairingFileTitle)
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                Text(manager.connectionStatus)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
                                 .font(.caption)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(Color(.systemGray3))
                         }
-
-                        Spacer()
-
-                        Image(systemName: "chevron.right")
-                            .font(.caption)
-                            .foregroundColor(Color(.systemGray3))
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 16)
                     }
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
+
+                    if OnDevicePairing.isSupported {
+                        Divider().padding(.leading, 56)
+                    }
+                }
+
+                if OnDevicePairing.isSupported {
+                    if isPairedOnDevice {
+                        HStack {
+                            Image(systemName: "iphone.gen3.radiowaves.left.and.right")
+                                .font(.body)
+                                .foregroundColor(.primary)
+                                .frame(width: 28)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("iPhone Paired")
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                Text("Paired on this iPhone")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.green)
+                        }
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 16)
+                    } else {
+                        Button {
+                            showingOnDevicePairing = true
+                        } label: {
+                            HStack {
+                                Image(systemName: "iphone.gen3.radiowaves.left.and.right")
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                    .frame(width: 28)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Pair This iPhone")
+                                        .font(.body)
+                                        .foregroundColor(.primary)
+                                    Text("No computer needed")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+
+                                Spacer()
+
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundColor(Color(.systemGray3))
+                            }
+                            .padding(.vertical, 14)
+                            .padding(.horizontal, 16)
+                        }
+                    }
+
+                    Divider().padding(.leading, 56)
+
+                    settingsLink(.pairingMethod) {
+                        HStack {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.body)
+                                .foregroundColor(.primary)
+                                .frame(width: 28)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Pairing Method")
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                Text(isPairedOnDevice ? "Pair This iPhone" : "Pairing File")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(Color(.systemGray3))
+                        }
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 16)
+                    }
                 }
 
                 Divider().padding(.leading, 56)

@@ -391,7 +391,7 @@ final class PictureInPictureRenderer {
         return String(format: "%.0f KB/s", bytesPerSecond / 1024)
     }
 
-    private static func sampleBuffer(from pixelBuffer: CVPixelBuffer, timebase: CMTimebase?) -> CMSampleBuffer? {
+    static func sampleBuffer(from pixelBuffer: CVPixelBuffer, timebase: CMTimebase?) -> CMSampleBuffer? {
         var formatDescription: CMVideoFormatDescription?
         guard CMVideoFormatDescriptionCreateForImageBuffer(
             allocator: kCFAllocatorDefault,

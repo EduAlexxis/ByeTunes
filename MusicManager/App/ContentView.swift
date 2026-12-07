@@ -222,6 +222,7 @@ struct ContentView: View {
             }
         }
         .onAppear {
+            manager.prepareManualPairingFolder()
             cleanupLegacyImportedAudioFiles()
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
