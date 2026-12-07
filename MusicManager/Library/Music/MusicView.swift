@@ -133,7 +133,7 @@ struct MusicView: View {
         }
         }
         .sheet(isPresented: $showingMusicPicker) {
-            DocumentPicker(types: Self.supportedAudioTypes, allowsMultiple: true) { urls in
+            DocumentPicker(types: Self.supportedAudioTypes + [.data, .item], allowsMultiple: true) { urls in
                 handleMusicImport(urls: urls)
             }
         }

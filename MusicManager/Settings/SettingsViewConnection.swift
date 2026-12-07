@@ -7,6 +7,10 @@ extension SettingsView {
         pairingMethodRaw == "onDevice" && manager.hasValidExpectedPairingFile
     }
 
+    var isPairedWithFile: Bool {
+        pairingMethodRaw != "onDevice" && manager.hasValidExpectedPairingFile
+    }
+
     var connectionSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("CONNECTION")
@@ -75,7 +79,7 @@ extension SettingsView {
                         }
                         .padding(.vertical, 14)
                         .padding(.horizontal, 16)
-                    } else {
+                    } else if !isPairedWithFile {
                         Button {
                             showingOnDevicePairing = true
                         } label: {
@@ -105,7 +109,9 @@ extension SettingsView {
                         }
                     }
 
-                    Divider().padding(.leading, 56)
+                    if isPairedOnDevice || !isPairedWithFile {
+                        Divider().padding(.leading, 56)
+                    }
 
                     settingsLink(.pairingMethod) {
                         HStack {
