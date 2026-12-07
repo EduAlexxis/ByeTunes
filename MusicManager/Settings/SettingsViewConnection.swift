@@ -21,40 +21,6 @@ extension SettingsView {
 
             VStack(spacing: 0) {
 
-                if !isPairedOnDevice {
-                    Button {
-                        showingPairingPicker = true
-                    } label: {
-                        HStack {
-                            Image(systemName: "link")
-                                .font(.body)
-                                .foregroundColor(.primary)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(manager.expectedPairingFileTitle)
-                                    .font(.body)
-                                    .foregroundColor(.primary)
-                                Text(manager.connectionStatus)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundColor(Color(.systemGray3))
-                        }
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
-                    }
-
-                    if OnDevicePairing.isSupported {
-                        Divider().padding(.leading, 56)
-                    }
-                }
-
                 if OnDevicePairing.isSupported {
                     if isPairedOnDevice {
                         HStack {
@@ -109,35 +75,36 @@ extension SettingsView {
                         }
                     }
 
-                    if isPairedOnDevice || !isPairedWithFile {
-                        Divider().padding(.leading, 56)
-                    }
+                }
 
-                    settingsLink(.pairingMethod) {
-                        HStack {
-                            Image(systemName: "arrow.triangle.2.circlepath")
+                if OnDevicePairing.isSupported && (isPairedOnDevice || !isPairedWithFile) {
+                    Divider().padding(.leading, 56)
+                }
+
+                settingsLink(.pairingMethod) {
+                    HStack {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.body)
+                            .foregroundColor(.primary)
+                            .frame(width: 28)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Pairing Method")
                                 .font(.body)
                                 .foregroundColor(.primary)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Pairing Method")
-                                    .font(.body)
-                                    .foregroundColor(.primary)
-                                Text(isPairedOnDevice ? "Pair This iPhone" : "Pairing File")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
+                            Text(isPairedOnDevice ? "Pair This iPhone" : manager.expectedPairingFileTitle)
                                 .font(.caption)
-                                .foregroundColor(Color(.systemGray3))
+                                .foregroundColor(.secondary)
                         }
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
+
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(Color(.systemGray3))
                     }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
                 }
 
                 Divider().padding(.leading, 56)

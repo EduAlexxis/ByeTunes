@@ -115,19 +115,6 @@ extension SettingsView {
         }
     }
 
-    func handlePairingImport(url: URL?) {
-        guard let url = url else { return }
-
-        do {
-            try manager.importPairingFile(from: url)
-            status = "\(manager.expectedPairingFileTitle) imported"
-
-            manager.startHeartbeat()
-        } catch {
-            status = error.localizedDescription
-        }
-    }
-
     var downloadFolderSubtitle: String {
         let directory = SongMetadata.persistentDownloadsDirectory()
         if SongMetadata.customPersistentDownloadsDirectory() != nil {

@@ -94,6 +94,14 @@ extension SettingsView {
         }
     }
 
+    var settingsUpdateSubtitle: String {
+        guard let settingsUpdate else { return "Tap to check for updates" }
+        if let progress = updateDownloader.progress {
+            return "Downloading \(Int(progress * 100))%"
+        }
+        return settingsUpdate.ipaURL != nil ? "Tap to download the update" : "Tap to download the latest release"
+    }
+
     var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("ABOUT")
@@ -105,7 +113,11 @@ extension SettingsView {
             VStack(spacing: 0) {
                 Button {
                     if let settingsUpdate {
-                        openURL(settingsUpdate.releaseURL)
+                        if settingsUpdate.ipaURL != nil {
+                            Task { await updateDownloader.downloadAndShare(settingsUpdate) }
+                        } else {
+                            openURL(settingsUpdate.releaseURL)
+                        }
                     } else {
                         checkForSettingsUpdate()
                     }
@@ -121,14 +133,14 @@ extension SettingsView {
                                 .font(.body)
                                 .foregroundColor(.primary)
 
-                            Text(settingsUpdate == nil ? "Tap to check for updates" : "Tap to download the latest release")
+                            Text(settingsUpdateSubtitle)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
 
                         Spacer()
 
-                        if isCheckingForUpdate {
+                        if isCheckingForUpdate || updateDownloader.isDownloading {
                             ProgressView()
                         } else {
                             Text(settingsUpdate.map { "Update \($0.version)" } ?? AppUpdateChecker.currentVersion)

@@ -27,14 +27,17 @@ struct PairingMethodScreen: View {
                             .foregroundStyle(.secondary)
                     }
 
-                    methodCard(
-                        title: "Pair This iPhone",
-                        icon: "iphone.gen3.radiowaves.left.and.right",
-                        isCurrent: pairedOnDevice,
-                        summary: "Pairs this iPhone with itself. No computer needed. Requires iOS 27 or later.",
-                        buttonTitle: "Switch to Pair This iPhone",
-                        action: { showingOnDevicePairing = true }
-                    )
+                    if OnDevicePairing.isSupported {
+                        methodCard(
+                            title: "Pair This iPhone",
+                            icon: "iphone.gen3.radiowaves.left.and.right",
+                            isCurrent: pairedOnDevice,
+                            summary: "Pairs this iPhone with itself. No computer needed. Requires iOS 27 or later.",
+                            buttonTitle: "Switch to Pair This iPhone",
+                            currentButtonTitle: nil,
+                            action: { showingOnDevicePairing = true }
+                        )
+                    }
 
                     methodCard(
                         title: "Pairing File",
@@ -42,6 +45,7 @@ struct PairingMethodScreen: View {
                         isCurrent: !pairedOnDevice,
                         summary: "Uses a pairing file made on a computer. Works on any iOS version.",
                         buttonTitle: "Switch to Pairing File",
+                        currentButtonTitle: "Replace \(manager.expectedPairingFileTitle)",
                         action: { showingPicker = true }
                     )
 
@@ -84,6 +88,7 @@ struct PairingMethodScreen: View {
         isCurrent: Bool,
         summary: String,
         buttonTitle: String,
+        currentButtonTitle: String?,
         action: @escaping () -> Void
     ) -> some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -109,9 +114,9 @@ struct PairingMethodScreen: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            if !isCurrent {
+            if !isCurrent || currentButtonTitle != nil {
                 Button(action: action) {
-                    Text(buttonTitle)
+                    Text(isCurrent ? (currentButtonTitle ?? buttonTitle) : buttonTitle)
                         .font(.subheadline.weight(.semibold))
                         .foregroundColor(.accentColor)
                         .frame(maxWidth: .infinity)

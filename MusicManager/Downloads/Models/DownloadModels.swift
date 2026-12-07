@@ -234,26 +234,6 @@ enum DownloadSupport {
     }
 }
 
-actor DownloadStartPacer {
-    private let defaultMinSpacing: Duration
-    private var lastStart: ContinuousClock.Instant?
-
-    init(minSpacing: Duration) {
-        self.defaultMinSpacing = minSpacing
-    }
-
-    func waitForNextSlot(minSpacing: Duration? = nil) async {
-        let spacing = minSpacing ?? defaultMinSpacing
-        if let lastStart {
-            let elapsed = ContinuousClock.now - lastStart
-            if elapsed < spacing {
-                try? await Task.sleep(for: spacing - elapsed)
-            }
-        }
-        lastStart = ContinuousClock.now
-    }
-}
-
 final class DownloadBackgroundTaskState {
     var id: UIBackgroundTaskIdentifier = .invalid
 }

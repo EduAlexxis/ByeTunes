@@ -10,7 +10,6 @@ struct SettingsView: View {
 
     @AppStorage("pairingMethod") var pairingMethodRaw = "file"
     @State var selectedDestination: SettingsDestination?
-    @State var showingPairingPicker = false
     @State var showingOnDevicePairing = false
     @State var showingDownloadFolderPicker = false
     @State var showingDeleteAlert = false
@@ -21,6 +20,7 @@ struct SettingsView: View {
     @State var isExportingDb = false
     @State var isCheckingForUpdate = false
     @State var settingsUpdate: AppUpdateInfo?
+    @ObservedObject var updateDownloader = AppUpdateDownloader.shared
     @State var supporters: [String] = []
     @State var supportersLoaded = false
 
@@ -183,11 +183,6 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showingOnDevicePairing) {
             OnDevicePairingSheet()
-        }
-        .sheet(isPresented: $showingPairingPicker) {
-            DocumentPicker(types: [.data, .xml, .propertyList, .item]) { url in
-                handlePairingImport(url: url)
-            }
         }
         .sheet(isPresented: $showingDownloadFolderPicker) {
             DocumentPicker(types: [.folder], asCopy: false) { url in

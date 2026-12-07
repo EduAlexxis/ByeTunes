@@ -5,6 +5,7 @@ struct AppUpdateInfo: Identifiable, Equatable {
     let id = UUID()
     let version: String
     let releaseURL: URL
+    let ipaURL: URL?
     let name: String
 }
 
@@ -15,11 +16,23 @@ enum AppUpdateChecker {
         let tagName: String
         let name: String?
         let htmlURL: String
+        let assets: [Asset]?
+
+        struct Asset: Decodable {
+            let name: String
+            let downloadURL: String
+
+            enum CodingKeys: String, CodingKey {
+                case name
+                case downloadURL = "browser_download_url"
+            }
+        }
 
         enum CodingKeys: String, CodingKey {
             case tagName = "tag_name"
             case name
             case htmlURL = "html_url"
+            case assets
         }
     }
 
@@ -41,9 +54,14 @@ enum AppUpdateChecker {
             return nil
         }
 
+        let ipaURL = release.assets?
+            .first { $0.name.lowercased().hasSuffix(".ipa") }
+            .flatMap { URL(string: $0.downloadURL) }
+
         return AppUpdateInfo(
             version: latestVersion,
             releaseURL: releaseURL,
+            ipaURL: ipaURL,
             name: release.name ?? release.tagName
         )
     }
@@ -617,6 +635,7 @@ private struct RPPairingUpgradePrompt: View {
 private struct AppUpdatePrompt: View {
     let update: AppUpdateInfo
     let dismissAction: () -> Void
+    @ObservedObject private var downloader = AppUpdateDownloader.shared
 
     var body: some View {
         ZStack {
@@ -639,24 +658,65 @@ private struct AppUpdatePrompt: View {
                         .font(.system(size: 24, weight: .bold))
                         .multilineTextAlignment(.center)
 
-                    Text("ByeTunes \(update.version) is available. Download the latest release from GitHub when you are ready.")
+                    Text(update.ipaURL != nil
+                         ? "ByeTunes \(update.version) is available. Download it, then pick your installer from the share sheet."
+                         : "ByeTunes \(update.version) is available. Download the latest release from GitHub when you are ready.")
                         .font(.body)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                Link(destination: update.releaseURL) {
-                    HStack {
-                        Image(systemName: "arrow.up.right.square.fill")
-                        Text("Open Releases")
+                if update.ipaURL != nil {
+                    Button {
+                        Task { await downloader.downloadAndShare(update) }
+                    } label: {
+                        HStack {
+                            if let progress = downloader.progress {
+                                ProgressView()
+                                    .tint(.white)
+                                Text("Downloading \(Int(progress * 100))%")
+                            } else {
+                                Image(systemName: "arrow.down.circle.fill")
+                                Text("Download Update")
+                            }
+                        }
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .background(Color.accentColor)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(Color.accentColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .disabled(downloader.isDownloading)
+
+                    if let errorMessage = downloader.errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                            .multilineTextAlignment(.center)
+                    }
+
+                    Link(destination: update.releaseURL) {
+                        Text("Open Releases Instead")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.accentColor)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                } else {
+                    Link(destination: update.releaseURL) {
+                        HStack {
+                            Image(systemName: "arrow.up.right.square.fill")
+                            Text("Open Releases")
+                        }
+                        .font(.headline)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 15)
+                        .background(Color.accentColor)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
                 }
 
                 Button(action: dismissAction) {

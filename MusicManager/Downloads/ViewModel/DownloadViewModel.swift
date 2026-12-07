@@ -21,15 +21,10 @@ final class DownloadViewModel: ObservableObject {
     // MARK: - Queue State
     var foregroundWorkerTasks: [String: Task<Void, Never>] = [:]
     var maxConcurrentDownloads: Int {
-        2
-    }
-    var isLosslessDownloadFormat: Bool {
-        let format = desiredDownloadFormat().lowercased()
-        return format == "flac" || format == "alac"
+        3
     }
     var isAppActive = UIApplication.shared.applicationState != .background
     var lifecycleObservers: [NSObjectProtocol] = []
-    let downloadStartPacer = DownloadStartPacer(minSpacing: .milliseconds(300))
 
     var shouldShowPauseButton: Bool {
         !pendingQueue.isEmpty || !activeDownloadTrackIDs.isEmpty

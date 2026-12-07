@@ -35,9 +35,7 @@ extension DownloadViewModel {
         beginBackgroundTaskIfNeeded()
         syncQueuePersistence()
 
-        let spacing: Duration = isLosslessDownloadFormat ? .milliseconds(900) : .milliseconds(300)
         foregroundWorkerTasks[track.id] = Task { [weak self] in
-            await self?.downloadStartPacer.waitForNextSlot(minSpacing: spacing)
             await self?.runForegroundWorker(track)
         }
     }
