@@ -12,8 +12,7 @@ struct LegacyTabBarView: View {
     private var downloadTabIndex: Int { showRingtonesTab ? 2 : 1 }
     private var settingsTabIndex: Int { showRingtonesTab ? 3 : 2 }
     private var showRingtonesTab: Bool {
-        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        return (16...18).contains(major)
+        Config.ringtonesTabEnabled
     }
     
     var body: some View {
@@ -72,8 +71,7 @@ struct ModernTabView: View {
     private var downloadTabIndex: Int { showRingtonesTab ? 2 : 1 }
     private var settingsTabIndex: Int { showRingtonesTab ? 3 : 2 }
     private var showRingtonesTab: Bool {
-        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        return (16...18).contains(major)
+        Config.ringtonesTabEnabled
     }
     
     var body: some View {

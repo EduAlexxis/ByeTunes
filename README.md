@@ -7,7 +7,7 @@ ByeTunes is a native iOS app that lets you inject music (MP3, M4A, FLAC, WAV) an
 ## Features
 
 -   **Direct Music Injection**: Add songs to your Apple Music library without a PC.
--   **Ringtone Manager** (iOS 16-18): Inject custom ringtones (`.m4r` and `.mp3` auto-conversion).
+-   (DISABLED FOR NOW) **Ringtone Manager** (iOS 16-18): Inject custom ringtones (`.m4r` and `.mp3` auto-conversion).
 -   **Playlist Support**: Create and manage playlists on the fly.
 -   **No Computer Needed** (after setup): Once paired, you're free!
 -   **Metadata Editing**: Auto-fetched from iTunes or Deezer.
@@ -100,9 +100,6 @@ Inside your Xcode project and make sure you add:
     -   Tap "Add Songs" and select files from your Files app.
     -   Hit "Inject to Device" and watch the magic happen.
       
-4.  **Ringtones**:
-    -   Go to the Ringtones tab, add your file, and inject!
-
 ## Notes
 
 -   **Signed Apps**: If you install this via a signing service (Signulous, AltStore, etc.), the app includes a fix (`asCopy: true`) to ensure file importing works correctly without crashing.

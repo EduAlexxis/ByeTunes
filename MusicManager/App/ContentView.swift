@@ -10,7 +10,7 @@ struct AppUpdateInfo: Identifiable, Equatable {
 }
 
 enum AppUpdateChecker {
-    static let currentVersion = "2.7"
+    static let currentVersion = "3.0"
 
     private struct GitHubRelease: Decodable {
         let tagName: String
@@ -121,9 +121,7 @@ struct ContentView: View {
     }
 
     private var downloadTabIndex: Int {
-        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        let showRingtonesTab = (16...18).contains(major)
-        return showRingtonesTab ? 2 : 1
+        Config.ringtonesTabEnabled ? 2 : 1
     }
     
     private func deliverEmittedSongs(_ emitted: [SongMetadata]) {

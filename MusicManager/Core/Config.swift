@@ -14,5 +14,7 @@ nonisolated struct Config {
         return URL(string: byeTunesApiUrl)?.host ?? ""
     }()
 
+    static let ringtonesTabEnabled = false
+
     static let downloadBackendLabel = "Download Server"
 }
