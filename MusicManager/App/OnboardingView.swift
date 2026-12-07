@@ -219,7 +219,7 @@ struct OnboardingView: View {
         isConnecting = true
         statusMessage = "Connecting..."
         showError = false
-        manager.startHeartbeat(forceReconnect: true) { success in
+        manager.startHeartbeat(forceReconnect: !manager.shouldKeepTunnel, userInitiated: true) { success in
             if success { return }
             DispatchQueue.main.async {
                 isConnecting = false

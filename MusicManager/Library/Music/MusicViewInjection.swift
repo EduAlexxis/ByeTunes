@@ -13,11 +13,12 @@ extension MusicView {
         isMinimalBatchInjectionMode = songs.count >= Self.largeBatchThreshold
         
         
-        manager.startHeartbeat(forceReconnect: true) { success in
+        manager.startHeartbeat(forceReconnect: !manager.shouldKeepTunnel, userInitiated: true) { success in
             guard success else {
                 DispatchQueue.main.async {
                     self.showToast(title: "Connection Failed", icon: "exclamationmark.triangle.fill")
                     self.isInjecting = false
+                    MobileDataMode.shared.actionFinished()
                     self.isMinimalBatchInjectionMode = false
                 }
                 return
@@ -68,6 +69,7 @@ extension MusicView {
                 
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     self.isInjecting = false
+                    MobileDataMode.shared.actionFinished()
                     self.isMinimalBatchInjectionMode = false
                     self.injectProgress = 0
                     
@@ -110,11 +112,12 @@ extension MusicView {
 
         
         
-        manager.startHeartbeat(forceReconnect: true) { success in
+        manager.startHeartbeat(forceReconnect: !manager.shouldKeepTunnel, userInitiated: true) { success in
             guard success else {
                 DispatchQueue.main.async {
                     self.showToast(title: "Connection Failed", icon: "exclamationmark.triangle.fill")
                     self.isInjecting = false
+                    MobileDataMode.shared.actionFinished()
                     self.isMinimalBatchInjectionMode = false
                 }
                 return
@@ -161,6 +164,7 @@ extension MusicView {
                 
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     self.isInjecting = false
+                    MobileDataMode.shared.actionFinished()
                     self.isMinimalBatchInjectionMode = false
                     self.injectProgress = 0
                     

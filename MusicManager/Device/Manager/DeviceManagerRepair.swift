@@ -10,7 +10,7 @@ extension DeviceManager {
     func runDatabaseRepairDoctor(progress: @escaping (String, Double?) -> Void, completion: @escaping (Bool, String) -> Void) {
         let token = beginRepairOperation()
         progress("Connecting to device...", 0.05)
-        startHeartbeat(forceReconnect: true) { success in
+        startHeartbeat(forceReconnect: !shouldKeepTunnel, userInitiated: true) { success in
             if self.isRepairOperationCancelled(token) {
                 completion(false, "Repair cancelled.")
                 return

@@ -84,6 +84,7 @@ struct SettingsView: View {
         switch destination {
         case .libraryTools:
             LibraryRepairView(manager: manager, status: $status)
+                .requiresDeviceConnection()
         case .downloads:
             DownloaderSettingsScreen(
                 metadataSource: $metadataSource,
@@ -103,10 +104,14 @@ struct SettingsView: View {
             )
         case .deviceLibrary:
             DeviceLibraryBrowserView(manager: manager)
+                .requiresDeviceConnection()
         case .backup:
             BackupRestoreView(manager: manager)
+                .requiresDeviceConnection()
         case .storage:
             StorageScreen()
+        case .mobileDataHowTo:
+            MobileDataHowToScreen()
         }
     }
 
@@ -136,6 +141,8 @@ struct SettingsView: View {
                     .padding(.top, 8 + max(0, 28 - proxy.safeAreaInsets.top))
 
                 connectionSection
+
+                mobileDataSection
 
                 repairSection
 
@@ -244,6 +251,7 @@ enum SettingsDestination: Hashable {
     case deviceLibrary
     case backup
     case storage
+    case mobileDataHowTo
 }
 
 private struct SettingsIsWideKey: EnvironmentKey {

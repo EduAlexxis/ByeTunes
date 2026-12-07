@@ -88,19 +88,32 @@ extension MusicView {
                             .stroke(Color(.systemGray4), lineWidth: 1)
                     )
                     }
-                    .disabled(!manager.heartbeatReady || songs.isEmpty || isInjecting)
+                    .disabled(!canStartInjection || songs.isEmpty || isInjecting)
                     .opacity(songs.isEmpty ? 0.6 : 1)
+    }
+
+    var canStartInjection: Bool {
+        manager.heartbeatReady || NetworkLinks.current().mobileDataOnly
     }
 
     var playlistButton: some View {
                     Button {
                         isFetchingPlaylists = true
-                        
-                        manager.fetchPlaylists { playlists in
-                            self.existingPlaylists = playlists.map { PlaylistModel(name: $0.name, pid: $0.pid) }
-                            self.isFetchingPlaylists = false
-                            self.showingPlaylistSheet = true
-                            
+
+                        manager.connectForUserAction { connected in
+                            DispatchQueue.main.async {
+                                guard connected else {
+                                    self.isFetchingPlaylists = false
+                                    self.showToast(title: "Connection Failed", icon: "exclamationmark.triangle.fill")
+                                    MobileDataMode.shared.actionFinished()
+                                    return
+                                }
+                                self.manager.fetchPlaylists { playlists in
+                                    self.existingPlaylists = playlists.map { PlaylistModel(name: $0.name, pid: $0.pid) }
+                                    self.isFetchingPlaylists = false
+                                    self.showingPlaylistSheet = true
+                                }
+                            }
                         }
                     } label: {
                         HStack {
@@ -124,7 +137,7 @@ extension MusicView {
                             .stroke(Color(.systemGray4), lineWidth: 1)
                     )
                     }
-                    .disabled(!manager.heartbeatReady || songs.isEmpty || isInjecting)
+                    .disabled(!canStartInjection || songs.isEmpty || isInjecting)
                     .opacity(songs.isEmpty ? 0.6 : 1)
     }
 

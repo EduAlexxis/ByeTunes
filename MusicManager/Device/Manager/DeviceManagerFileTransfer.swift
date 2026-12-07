@@ -113,7 +113,7 @@ extension DeviceManager {
         let semaphore = DispatchSemaphore(value: 0)
         var reconnected = false
 
-        startHeartbeat(forceReconnect: true) { success in
+        startHeartbeat(forceReconnect: !shouldKeepTunnel, userInitiated: true) { success in
             reconnected = success
             semaphore.signal()
         }
@@ -167,7 +167,7 @@ extension DeviceManager {
         let semaphore = DispatchSemaphore(value: 0)
         var connected = false
 
-        startHeartbeat(forceReconnect: true) { success in
+        startHeartbeat(forceReconnect: !shouldKeepTunnel, userInitiated: true) { success in
             connected = success
             semaphore.signal()
         }

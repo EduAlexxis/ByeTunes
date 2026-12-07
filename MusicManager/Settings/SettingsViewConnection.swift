@@ -63,7 +63,7 @@ extension SettingsView {
                             .foregroundColor(.secondary)
 
                         Button {
-                            manager.startHeartbeat(forceReconnect: true)
+                            manager.startHeartbeat(forceReconnect: !manager.shouldKeepTunnel, userInitiated: true)
                         } label: {
                             Text("Refresh")
                                 .font(.caption.weight(.semibold))
@@ -80,6 +80,50 @@ extension SettingsView {
                 }
                 .padding(.vertical, 14)
                 .padding(.horizontal, 16)
+            }
+            .background(Color(.systemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color(.systemGray5), lineWidth: 1)
+            )
+        }
+    }
+
+    var mobileDataSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("MOBILE DATA")
+                .font(.caption)
+                .fontWeight(.medium)
+                .foregroundColor(.secondary)
+                .tracking(0.5)
+
+            VStack(spacing: 0) {
+                settingsLink(.mobileDataHowTo) {
+                    HStack {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .font(.body)
+                            .foregroundColor(.primary)
+                            .frame(width: 28)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Using Mobile Data")
+                                .font(.body)
+                                .foregroundColor(.primary)
+                            Text("Connect to your phone without Wi-Fi")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(Color(.systemGray3))
+                    }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                }
             }
             .background(Color(.systemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))

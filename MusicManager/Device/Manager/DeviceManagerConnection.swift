@@ -23,6 +23,54 @@ extension DeviceManager {
         }
     }
 
+    func dialAfterMobileGate(forceReconnect: Bool, attempt: Int, completion: ((Bool) -> Void)?) {
+        startHeartbeat(forceReconnect: attempt == 0 ? forceReconnect : true, userInitiated: true, mobileGateCleared: true) { [weak self] success in
+            guard let self else { return }
+            if success {
+                MobileDataMode.shared.endGate()
+                completion?(true)
+                return
+            }
+            let links = NetworkLinks.current()
+            let inAirplaneMode = !links.mobileData && !links.wifi
+            if attempt < 7 && inAirplaneMode && MobileDataMode.shared.isAccepted {
+                Logger.shared.log("[MobileData] Dial \(attempt + 1) failed, retrying")
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) {
+                    self.dialAfterMobileGate(forceReconnect: forceReconnect, attempt: attempt + 1, completion: completion)
+                }
+            } else {
+                Logger.shared.log("[MobileData] Giving up after \(attempt + 1) dial(s)")
+                MobileDataMode.shared.endGate()
+                completion?(false)
+            }
+        }
+    }
+
+    func verifyTunnelAfterNetworkChange() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            guard self.heartbeatReady && self.hasActiveTransport else { return }
+            let reachable = self.canStillReachDevice()
+            Logger.shared.log("[MobileData] Tunnel check after the network change: \(reachable ? "still open" : "closed")")
+            guard !reachable else { return }
+            DispatchQueue.main.async {
+                self.heartbeatReady = false
+                self.connectionStatus = "Connection Lost"
+            }
+        }
+    }
+
+    var shouldKeepTunnel: Bool {
+        heartbeatReady && hasActiveTransport && MobileDataMode.shared.isAccepted && !NetworkLinks.current().wifi
+    }
+
+    func connectForUserAction(completion: @escaping (Bool) -> Void) {
+        if heartbeatReady && hasActiveTransport {
+            completion(true)
+            return
+        }
+        startHeartbeat(forceReconnect: true, userInitiated: true, completion: completion)
+    }
+
     func canStillReachDevice() -> Bool {
         guard hasActiveTransport else { return false }
         var probeClient: HeartbeatClientHandle?
@@ -94,7 +142,12 @@ extension DeviceManager {
         }
         defer { rp_pairing_file_free(rpPairingHandle) }
 
-        let resolvedPort = RemotePairingDiscovery.resolvePort() ?? RP_PAIRING_PORT
+        Logger.shared.log("[Pairing] Tunnel attempt, network: \(NetworkPathInfo.summary())")
+        let lookupStart = Date()
+        let discoveredPort = RemotePairingDiscovery.resolvePort()
+        let lookupMs = Int(Date().timeIntervalSince(lookupStart) * 1000)
+        Logger.shared.log("[Pairing] Port lookup: \(discoveredPort.map(String.init) ?? "none, using default \(RP_PAIRING_PORT)") (\(lookupMs) ms)")
+        let resolvedPort = discoveredPort ?? RP_PAIRING_PORT
         if resolvedPort != RP_PAIRING_PORT {
             self.logOnce("[DeviceManager] RPPairing service resolved to port \(resolvedPort) via Bonjour (default \(RP_PAIRING_PORT))", key: "connection_status")
         }
@@ -119,6 +172,7 @@ extension DeviceManager {
         guard tunnelErr == nil, rpAdapter != nil, rpHandshake != nil else {
             if let err = tunnelErr {
                 let msg = err.pointee.message != nil ? String(cString: err.pointee.message!) : "No message"
+                Logger.shared.log("[Pairing] Tunnel failed: code \(err.pointee.code), sub \(err.pointee.sub_code), \(msg)")
                 self.logOnce("[DeviceManager] ERROR: RPPairing tunnel failed. Code: \(err.pointee.code), SubCode: \(err.pointee.sub_code), Msg: \(msg)", key: "connection_status")
                 idevice_error_free(err)
             } else {
@@ -132,7 +186,7 @@ extension DeviceManager {
         return true
     }
 
-    func startHeartbeat(forceReconnect: Bool = false, completion: ((Bool) -> Void)? = nil) {
+    func startHeartbeat(forceReconnect: Bool = false, userInitiated: Bool = false, mobileGateCleared: Bool = false, completion: ((Bool) -> Void)? = nil) {
         if !forceReconnect {
             if connectionStatus == "Connecting..." {
                 completion?(false)
@@ -144,6 +198,25 @@ extension DeviceManager {
                     completion?(false)
                     return
                 }
+            }
+        }
+
+        if !mobileGateCleared {
+            if MobileDataMode.shared.isBusy {
+                completion?(false)
+                return
+            }
+            if userInitiated && !(heartbeatReady && hasActiveTransport) && MobileDataMode.shared.needsGate() {
+                MobileDataMode.shared.gate { [weak self] proceed in
+                    guard let self else { return }
+                    if proceed {
+                        self.dialAfterMobileGate(forceReconnect: forceReconnect, attempt: 0, completion: completion)
+                    } else {
+                        MobileDataMode.shared.endGate()
+                        completion?(false)
+                    }
+                }
+                return
             }
         }
 
