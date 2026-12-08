@@ -2,15 +2,21 @@
 
 **Say goodbye to iTunes sync!**
 
-ByeTunes is a native iOS app that lets you inject music (MP3, M4A, FLAC, WAV) and ringtones directly into your device's media library—without needing a computer connection for every sync. It communicates directly with the iOS media database, giving you the power to manage your music on your terms.
+ByeTunes is a native iOS app that lets you inject music (MP3, M4A, FLAC, WAV, Opus) directly into your device's media library, without needing a computer connection for every sync. It communicates directly with the iOS media database, giving you the power to manage your music on your terms.
 
 ## Features
 
 -   **Direct Music Injection**: Add songs to your Apple Music library without a PC.
+-   **Pair This iPhone** (iOS 27+): Pair the phone with itself, no computer or pairing file needed.
+-   **Mobile Data Mode**: Connect and inject without Wi-Fi.
+-   **Playlists**: Create and manage playlists, folders, covers and descriptions, and pin playlists, albums and artists to Music.
+-   **Smart Playlists**: Real smart playlists that Music keeps up to date by itself, with a rule editor like the one in Music.
+-   **On-Device Library**: Browse, sort, filter and delete the songs on your device, with quality badges and library repair tools.
+-   **Favorites**: Favorite injected songs from Music, with tools to repair older ones.
+-   **Backups & Storage**: Library snapshots and backups, and a storage screen to see what the app uses.
+-   **iPhone Duo Support**: Two-pane layouts for wide screens, and Picture in Picture on the inner display.
+-   **In-App Updates**: Download new versions inside the app and open them with your installer.
 -   (DISABLED FOR NOW) **Ringtone Manager** (iOS 16-18): Inject custom ringtones (`.m4r` and `.mp3` auto-conversion).
--   **Playlist Support**: Create and manage playlists on the fly.
--   **No Computer Needed** (after setup): Once paired, you're free!
--   **Metadata Editing**: Auto-fetched from iTunes or Deezer.
 
 ## Compilation Instructions
 
@@ -19,7 +25,7 @@ To build ByeTunes yourself, you'll need a Mac with Xcode.
 ### Prerequisites
 
 1.  **Xcode**: Version 15+ recommended.
-2.  **iOS Device**: Running iOS 16.0 or later.
+2.  **iOS Device**: Running iOS 16.0 or later. Pair This iPhone needs iOS 27 or later.
 
 ### External Libraries
 
@@ -86,20 +92,29 @@ Inside your Xcode project and make sure you add:
 
 1. **LocalDevVPN**:
     - Download LocalDevVPN from the App Store/Altstore PAL https://apps.apple.com/us/app/localdevvpn/id6755608044.
-    - Open it and tap Connect, you will need an active connection to import the pairing file inside the app.
+    - Open it and tap Connect. ByeTunes needs it connected to reach your device.
 
-2.  **Pairing**:
-    -   On first launch, you'll see an "Import Pairing File" screen.
-    -   You need to get a `pairing file`.
-    -   Download idevice_pair refer to https://github.com/jkcoxson/idevice_pair .
-    -   Generate you `pairing file`.
+2.  **Pairing**: On first launch, pick one of the two methods. You can switch later in Settings > Pairing Method.
+
+    **Pair This iPhone** (iOS 27 or later, no computer needed):
+    -   Tap **Pair This iPhone** and follow the steps.
+    -   In Settings > Privacy & Security > Developer Mode, tap **Pair with ByeTunes**.
+    -   Leave the app and type in the PIN shown in the Picture in Picture window.
+
+    **Pairing File** (any supported iOS version):
+    -   Download idevice_pair, refer to https://github.com/jkcoxson/idevice_pair .
+    -   Generate your `pairing file`.
     -   Export it from your computer and Airdrop/Save it to your iPhone.
-    -   Import it into ByeTunes.
-      
+    -   Import it into ByeTunes, or use **Add the file manually** to save it from the Files app.
+
 3.  **Add Music**:
-    -   Tap "Add Songs" and select files from your Files app.
+    -   Tap "Add Songs" and select files from your Files app, or download songs from the Download tab.
     -   Hit "Inject to Device" and watch the magic happen.
-      
+
+4.  **No Wi-Fi?** Use **Mobile Data Mode**. ByeTunes guides you through Airplane Mode, leave Wi-Fi off and LocalDevVPN connected. There is a how-to screen in Settings.
+
+5.  **Updating**: When a new version is out, tap **Download Update** in the update card or in Settings > Version. ByeTunes downloads the IPA and opens the share sheet so you can choose your installer.
+
 ## Notes
 
 -   **Signed Apps**: If you install this via a signing service (Signulous, AltStore, etc.), the app includes a fix (`asCopy: true`) to ensure file importing works correctly without crashing.
