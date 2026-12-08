@@ -63,9 +63,8 @@ struct AlbumMetadataEditor: View {
                                 .cornerRadius(12)
                             }
 
-                            PhotosPicker(selection: $artworkItem, matching: .images) {
-                                Label("Change Artwork", systemImage: "photo.on.rectangle")
-                                    .font(.subheadline.weight(.medium))
+                            ArtworkPickerMenu(photoItem: $artworkItem) { data in
+                                artworkData = data
                             }
                         }
                         Spacer()
