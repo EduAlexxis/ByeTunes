@@ -98,6 +98,26 @@ extension DeviceManager {
         return nextId
     }
 
+    func carryEntityArtwork(db: OpaquePointer?, from oldPid: Int64, to newPid: Int64, entityTypes: [Int]) {
+        for entityType in entityTypes {
+            let hasCover = (self.firstInt64Query(
+                db: db,
+                sql: "SELECT COUNT(*) FROM best_artwork_token WHERE entity_pid = \(newPid) AND entity_type = \(entityType)"
+            ) ?? 0) > 0
+            guard !hasCover else { continue }
+            _ = self.sqliteExec(db, """
+            INSERT INTO artwork_token (artwork_token, artwork_source_type, artwork_type, entity_pid, entity_type)
+            SELECT artwork_token, artwork_source_type, artwork_type, \(newPid), entity_type
+            FROM artwork_token WHERE entity_pid = \(oldPid) AND entity_type = \(entityType)
+            """)
+            _ = self.sqliteExec(db, """
+            INSERT INTO best_artwork_token (entity_pid, entity_type, artwork_type, available_artwork_token, fetchable_artwork_token, fetchable_artwork_source_type)
+            SELECT \(newPid), entity_type, artwork_type, available_artwork_token, fetchable_artwork_token, fetchable_artwork_source_type
+            FROM best_artwork_token WHERE entity_pid = \(oldPid) AND entity_type = \(entityType)
+            """)
+        }
+    }
+
     func firstInt64Query(db: OpaquePointer?, sql: String, text: String? = nil) -> Int64? {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
