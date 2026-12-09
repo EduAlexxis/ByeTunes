@@ -523,7 +523,16 @@ extension DeviceManager {
                     break
                 }
 
-                let newArtistPid = self.ensureNamedArtist(
+                let oldAlbumPid = self.firstInt64Query(db: db, sql: "SELECT album_pid FROM item WHERE item_pid = \(itemPid)") ?? 0
+                let oldArtistPid = self.firstInt64Query(db: db, sql: "SELECT item_artist_pid FROM item WHERE item_pid = \(itemPid)") ?? 0
+                let oldAlbumArtistPid = self.firstInt64Query(db: db, sql: "SELECT album_artist_pid FROM item WHERE item_pid = \(itemPid)") ?? 0
+                let artistUnchanged = safeArtist.isEmpty
+                    || safeArtist.caseInsensitiveCompare(original.artist) == .orderedSame
+                    || safeArtist.caseInsensitiveCompare(original.albumArtist) == .orderedSame
+                let albumUnchanged = artistUnchanged
+                    && (safeAlbum.isEmpty || safeAlbum.caseInsensitiveCompare(original.album) == .orderedSame)
+
+                let newArtistPid = (artistUnchanged && oldArtistPid > 0) ? oldArtistPid : self.ensureNamedArtist(
                     db: db,
                     tableName: "item_artist",
                     idColumn: "item_artist_pid",
@@ -532,7 +541,7 @@ extension DeviceManager {
                     name: safeArtist.isEmpty ? original.artist : safeArtist,
                     representativeItemPid: itemPid
                 )
-                let newAlbumArtistPid = self.ensureNamedArtist(
+                let newAlbumArtistPid = (artistUnchanged && oldAlbumArtistPid > 0) ? oldAlbumArtistPid : self.ensureNamedArtist(
                     db: db,
                     tableName: "album_artist",
                     idColumn: "album_artist_pid",
@@ -541,7 +550,7 @@ extension DeviceManager {
                     name: safeArtist.isEmpty ? original.artist : safeArtist,
                     representativeItemPid: itemPid
                 )
-                let newAlbumPid = self.ensureAlbum(
+                let newAlbumPid = (albumUnchanged && oldAlbumPid > 0) ? oldAlbumPid : self.ensureAlbum(
                     db: db,
                     name: safeAlbum.isEmpty ? original.album : safeAlbum,
                     albumArtistPid: newAlbumArtistPid,
@@ -558,7 +567,7 @@ extension DeviceManager {
                 let itemYear = safeYear > 0 ? safeYear : original.year
                 let itemExplicitRating = max(0, explicitRating ?? original.explicitRating)
 
-                let statements = [
+                var statements = [
                     """
                     UPDATE item
                     SET item_artist_pid = \(newArtistPid),
@@ -582,27 +591,38 @@ extension DeviceManager {
                     WHERE album_pid = \(newAlbumPid)
                     """,
                     """
-                    UPDATE item_artist
-                    SET item_artist = '\(escapedArtist.isEmpty ? self.escapeSQLString(original.artist) : escapedArtist)',
-                        sort_item_artist = '\(escapedArtist.isEmpty ? self.escapeSQLString(original.artist) : escapedArtist)'
-                    WHERE item_artist_pid = \(newArtistPid)
-                    """,
-                    """
-                    UPDATE album_artist
-                    SET album_artist = '\(escapedArtist.isEmpty ? self.escapeSQLString(original.artist) : escapedArtist)',
-                        sort_album_artist = '\(escapedArtist.isEmpty ? self.escapeSQLString(original.artist) : escapedArtist)'
-                    WHERE album_artist_pid = \(newAlbumArtistPid)
-                    """,
-                    """
                     UPDATE genre
                     SET genre = '\(escapedGenre.isEmpty ? self.escapeSQLString(original.genre) : escapedGenre)'
                     WHERE genre_id = \(newGenreId)
                     """
                 ]
 
+                if !artistUnchanged {
+                    let artistName = escapedArtist.isEmpty ? self.escapeSQLString(original.artist) : escapedArtist
+                    statements.append("""
+                    UPDATE item_artist
+                    SET item_artist = '\(artistName)',
+                        sort_item_artist = '\(artistName)'
+                    WHERE item_artist_pid = \(newArtistPid)
+                    """)
+                    statements.append("""
+                    UPDATE album_artist
+                    SET album_artist = '\(artistName)',
+                        sort_album_artist = '\(artistName)'
+                    WHERE album_artist_pid = \(newAlbumArtistPid)
+                    """)
+                }
+
                 if !statements.allSatisfy({ self.sqliteExec(db, $0) }) {
                     success = false
                     break
+                }
+
+                if oldAlbumPid > 0 && newAlbumPid != oldAlbumPid {
+                    self.carryEntityArtwork(db: db, from: oldAlbumPid, to: newAlbumPid, entityTypes: [1, 4])
+                }
+                if oldArtistPid > 0 && newArtistPid != oldArtistPid {
+                    self.carryEntityArtwork(db: db, from: oldArtistPid, to: newArtistPid, entityTypes: [2])
                 }
             }
 
