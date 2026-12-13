@@ -224,12 +224,19 @@ struct ContentView: View {
                     showSplash = false
                 }
             }
-            manager.refreshExpectedPairingFileState()
-            hasCompletedOnboarding = manager.hasValidExpectedPairingFile
-            if manager.hasValidExpectedPairingFile {
-                manager.startHeartbeat()
+            if case .hotd0g = manager.transportMode {
+                // hotd0g needs no user setup — skip onboarding entirely and
+                // activate in the background, silently, on every launch.
+                hasCompletedOnboarding = true
+                manager.connectForUserAction { _ in }
+            } else {
+                manager.refreshExpectedPairingFileState()
+                hasCompletedOnboarding = manager.hasValidExpectedPairingFile
+                if manager.hasValidExpectedPairingFile {
+                    manager.startHeartbeat()
+                }
             }
-            
+
             restorePersistedSongQueueIfNeeded()
             DownloadViewModel.shared.updateInjectionQueue(songs)
             checkPendingInjections()
@@ -343,6 +350,12 @@ struct ContentView: View {
 
     private func attemptAutoReconnectIfNeeded() {
         guard scenePhase == .active, !showSplash, hasCompletedOnboarding else { return }
+
+        if case .hotd0g = manager.transportMode {
+            guard !manager.heartbeatReady, manager.connectionStatus != "Connecting..." else { return }
+            manager.startHeartbeat()
+            return
+        }
 
         manager.refreshExpectedPairingFileState()
         guard manager.hasValidExpectedPairingFile,

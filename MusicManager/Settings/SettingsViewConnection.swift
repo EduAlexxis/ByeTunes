@@ -48,32 +48,30 @@ extension SettingsView {
                 .padding(.vertical, 14)
                 .padding(.horizontal, 16)
 
-                if musicKillPopupSuppressed {
-                    Divider().padding(.leading, 56)
+                Divider().padding(.leading, 56)
 
-                    Toggle(isOn: Binding(
-                        get: { !musicKillPopupSuppressed },
-                        set: { musicKillPopupSuppressed = !$0 }
-                    )) {
-                        HStack {
-                            Image(systemName: "exclamationmark.triangle")
+                Toggle(isOn: Binding(
+                    get: { !musicKillPopupSuppressed },
+                    set: { musicKillPopupSuppressed = !$0 }
+                )) {
+                    HStack {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.body)
+                            .foregroundColor(.primary)
+                            .frame(width: 28)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Confirm Before Injecting")
                                 .font(.body)
                                 .foregroundColor(.primary)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Confirm Before Injecting")
-                                    .font(.body)
-                                    .foregroundColor(.primary)
-                                Text("You turned this off from the popup — switch it back on here")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
+                            Text("Show a warning to quit Music before each injection")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
                         }
                     }
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
                 }
+                .padding(.vertical, 14)
+                .padding(.horizontal, 16)
             }
             .background(Color(.systemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))
