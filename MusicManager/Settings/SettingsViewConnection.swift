@@ -22,66 +22,6 @@ extension SettingsView {
 
             VStack(spacing: 0) {
 
-                if OnDevicePairing.isSupported {
-                    if isPairedOnDevice {
-                        HStack {
-                            Image(systemName: "iphone.gen3.radiowaves.left.and.right")
-                                .font(.body)
-                                .foregroundColor(.primary)
-                                .frame(width: 28)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("iPhone Paired")
-                                    .font(.body)
-                                    .foregroundColor(.primary)
-                                Text("Paired on this iPhone")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(.green)
-                        }
-                        .padding(.vertical, 14)
-                        .padding(.horizontal, 16)
-                    } else if !isPairedWithFile {
-                        Button {
-                            showingOnDevicePairing = true
-                        } label: {
-                            HStack {
-                                Image(systemName: "iphone.gen3.radiowaves.left.and.right")
-                                    .font(.body)
-                                    .foregroundColor(.primary)
-                                    .frame(width: 28)
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Pair This iPhone")
-                                        .font(.body)
-                                        .foregroundColor(.primary)
-                                    Text("No computer needed")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-
-                                Spacer()
-
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundColor(Color(.systemGray3))
-                            }
-                            .padding(.vertical, 14)
-                            .padding(.horizontal, 16)
-                        }
-                    }
-
-                }
-
-                if OnDevicePairing.isSupported && (isPairedOnDevice || !isPairedWithFile) {
-                    Divider().padding(.leading, 56)
-                }
-
                 // Sandbox escape — always available, no user setup needed
                 HStack {
                     Image(systemName: "shield.lefthalf.filled")
@@ -93,7 +33,7 @@ extension SettingsView {
                         Text("Sandbox Escape")
                             .font(.body)
                             .foregroundColor(.primary)
-                        Text(Hotd0gService.shared.isConnected ? "Active — no VPN needed" : "Auto-activates on connect")
+                        Text(Hotd0gService.shared.isConnected ? "Active" : "Auto-activates on connect")
                             .font(.caption)
                             .foregroundColor(.secondary)
                     }
