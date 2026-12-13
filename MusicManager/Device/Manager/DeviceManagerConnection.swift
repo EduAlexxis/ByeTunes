@@ -68,6 +68,7 @@ extension DeviceManager {
             completion(true)
             return
         }
+        // For hotd0g mode, call startHeartbeat which now handles it
         startHeartbeat(forceReconnect: true, userInitiated: true, completion: completion)
     }
 
@@ -187,6 +188,44 @@ extension DeviceManager {
     }
 
     func startHeartbeat(forceReconnect: Bool = false, userInitiated: Bool = false, mobileGateCleared: Bool = false, completion: ((Bool) -> Void)? = nil) {
+        // In hotd0g mode, the sandbox escape replaces the heartbeat entirely
+        if case .hotd0g = transportMode {
+            if Hotd0gService.shared.isConnected {
+                DispatchQueue.main.async {
+                    self.connectionStatus = "Connected"
+                    self.heartbeatReady = true
+                }
+                completion?(true)
+                return
+            }
+            // Not connected yet — try loading carrier and granting
+            DispatchQueue.global(qos: .userInitiated).async {
+                if Hotd0gService.shared.hasCarrier {
+                    Hotd0gService.shared.loadCarrier()
+                    do {
+                        try Hotd0gService.shared.grantITunesControl()
+                        DispatchQueue.main.async {
+                            self.connectionStatus = "Connected"
+                            self.heartbeatReady = true
+                        }
+                        completion?(true)
+                    } catch {
+                        Logger.shared.log("[DeviceManager] hotd0g escape failed: \(error)")
+                        DispatchQueue.main.async {
+                            self.connectionStatus = "Escape failed"
+                        }
+                        completion?(false)
+                    }
+                } else {
+                    DispatchQueue.main.async {
+                        self.connectionStatus = "No carrier — go to Settings to set up Sandbox Escape"
+                    }
+                    completion?(false)
+                }
+            }
+            return
+        }
+
         if !forceReconnect {
             if connectionStatus == "Connecting..." {
                 completion?(false)
