@@ -237,10 +237,12 @@ extension SettingsView {
     }
 
     func pickCarrierBookmark() {
-        // Present a document picker for the user to pick any accessible file
+        let delegate = CarrierPickerDelegate()
+        // Keep the delegate alive until the picker dismisses
+        objc_setAssociatedObject(UIApplication.shared, "CarrierDelegate", delegate, .OBJC_ASSOCIATION_RETAIN)
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .item], asCopy: false)
         picker.allowsMultipleSelection = false
-        picker.delegate = CarrierPickerDelegate()
+        picker.delegate = delegate
         if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
            let root = windowScene.windows.first?.rootViewController {
             root.present(picker, animated: true)
@@ -345,5 +347,10 @@ class CarrierPickerDelegate: NSObject, UIDocumentPickerDelegate {
         } catch {
             Logger.shared.log("[Carrier] Failed: \(error.localizedDescription)")
         }
+        objc_setAssociatedObject(UIApplication.shared, "CarrierDelegate", nil, .OBJC_ASSOCIATION_RETAIN)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        objc_setAssociatedObject(UIApplication.shared, "CarrierDelegate", nil, .OBJC_ASSOCIATION_RETAIN)
     }
 }
