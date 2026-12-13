@@ -264,6 +264,99 @@ actor AppleMusicAPI {
         let digitalMaster: Bool?
     }
 
+    // Apple's /us/song/<id> pages switched from the album-page layout (trackLockup /
+    // containerDetailHeaderLockup) to a dedicated "song detail" layout (songDetailHeader).
+    // fetchSong(id:) has no urlHint, so it always hits this new layout; without parsing it
+    // fetchSongViaPublicPage always returned nil there, silently breaking both the color
+    // repair and the metadata/artwork repair tools (both call fetchSong(id:) directly).
+    private struct PublicSongDetailEnvelope: Decodable {
+        let data: [PublicSongDetailNode]
+    }
+
+    private struct PublicSongDetailNode: Decodable {
+        let data: PublicSongDetailData
+    }
+
+    private struct PublicSongDetailData: Decodable {
+        let sections: [PublicSongDetailSection]
+    }
+
+    private struct PublicSongDetailSection: Decodable {
+        let itemKind: String?
+        let items: [PublicSongDetailItem]?
+    }
+
+    private struct PublicSongDetailItem: Decodable {
+        let title: String?
+        let artists: String?
+        let artistLinks: [PublicSearchTextLink]?
+        let album: String?
+        let albumLinks: [PublicSearchTextLink]?
+        let artwork: PublicSearchArtworkWrapper?
+        let releaseDate: String?
+        let showExplicitBadge: Bool?
+        let contentDescriptor: PublicSearchContentDescriptor?
+    }
+
+    private static func normalizeLongformReleaseDate(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "MMMM d, yyyy"
+        guard let date = df.date(from: value) else { return nil }
+        let out = DateFormatter()
+        out.locale = Locale(identifier: "en_US_POSIX")
+        out.dateFormat = "yyyy-MM-dd"
+        return out.string(from: date)
+    }
+
+    private func parseSongDetailPage(jsonData: Data, expectedTrackID: String, urlString: String) -> AppleMusicSong? {
+        guard let decoded = try? JSONDecoder().decode(PublicSongDetailEnvelope.self, from: jsonData),
+              let node = decoded.data.first,
+              let item = node.data.sections.first(where: { $0.itemKind == "songDetailHeader" })?.items?.first,
+              let title = item.title else {
+            return nil
+        }
+
+        let trackID = item.contentDescriptor?.identifiers?.storeAdamID ?? expectedTrackID
+        let artistName = item.artistLinks?.first?.title ?? item.artists ?? "Unknown Artist"
+        let artistID = item.artistLinks?.first?.segue?.destination?.contentDescriptor?.identifiers?.storeAdamID
+        let albumName = item.albumLinks?.first?.title ?? item.album
+        let albumID = item.albumLinks?.first?.segue?.destination?.contentDescriptor?.identifiers?.storeAdamID
+        let releaseDate = Self.normalizeLongformReleaseDate(item.releaseDate)
+        let contentRating = (item.showExplicitBadge ?? false) ? "explicit" : nil
+        let url = item.contentDescriptor?.url ?? urlString
+
+        let relationships = AppleMusicSongRelationships(
+            albums: albumID.map { AppleMusicAlbumsPage(data: [AppleMusicAlbum(id: $0, attributes: AppleMusicAlbumAttributes(copyright: nil, releaseDate: releaseDate))]) },
+            artists: artistID.map { AppleMusicDataPage(data: [AppleMusicReference(id: $0)]) },
+            composers: nil,
+            genres: nil
+        )
+
+        return AppleMusicSong(
+            id: trackID,
+            attributes: AppleMusicSongAttributes(
+                name: title,
+                artistName: artistName,
+                albumName: albumName,
+                url: url,
+                audioTraits: nil,
+                genreNames: nil,
+                isrc: nil,
+                contentRating: contentRating,
+                releaseDate: releaseDate,
+                trackNumber: nil,
+                discNumber: nil,
+                durationInMillis: nil,
+                isAppleDigitalMaster: nil,
+                isMasteredForItunes: nil,
+                artwork: mapPublicArtwork(item.artwork?.dictionary)
+            ),
+            relationships: relationships
+        )
+    }
+
     func searchSongs(query: String, limit: Int = 5, offset: Int = 0) async -> [AppleMusicSong] {
         return await searchSongsViaPublicSearch(query: query, limit: limit, offset: offset).songs
     }
@@ -834,7 +927,9 @@ actor AppleMusicAPI {
             }
 
             let decoded = try JSONDecoder().decode(PublicAlbumPageEnvelope.self, from: jsonData)
-            guard let node = decoded.data.first else { return nil }
+            guard let node = decoded.data.first else {
+                return parseSongDetailPage(jsonData: jsonData, expectedTrackID: expectedTrackID, urlString: urlString)
+            }
             let sections = node.data.sections
             let prominentID = node.intent?.prominentItemIdentifier ?? expectedTrackID
 
@@ -850,7 +945,7 @@ actor AppleMusicAPI {
                 $0.contentDescriptor?.identifiers?.storeAdamID == prominentID ||
                 $0.isProminent == true
             }) else {
-                return nil
+                return parseSongDetailPage(jsonData: jsonData, expectedTrackID: expectedTrackID, urlString: urlString)
             }
 
             let albumID = headerItem?.contentDescriptor?.identifiers?.storeAdamID ??
