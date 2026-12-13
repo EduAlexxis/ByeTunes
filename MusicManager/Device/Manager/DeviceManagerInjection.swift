@@ -769,13 +769,24 @@ extension DeviceManager {
             let walPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal"
             
             
-            let semUploadDB = DispatchSemaphore(value: 0)
             var dbUploadSuccess = false
-            self.uploadFileToDevice(localURL: dbURL, remotePath: tempDBPath) { success in
-                dbUploadSuccess = success
-                semUploadDB.signal()
+            if case .hotd0g = self.transportMode {
+                do {
+                    let data = try Data(contentsOf: dbURL)
+                    try Hotd0gFileAccess().writeFile(data: data, to: tempDBPath)
+                    Logger.shared.log("[DeviceManager] Uploaded \(data.count) bytes to \(tempDBPath) (hotd0g)")
+                    dbUploadSuccess = true
+                } catch {
+                    Logger.shared.log("[DeviceManager] hotd0g db upload failed: \(error)")
+                }
+            } else {
+                let semUploadDB = DispatchSemaphore(value: 0)
+                self.uploadFileToDevice(localURL: dbURL, remotePath: tempDBPath) { success in
+                    dbUploadSuccess = success
+                    semUploadDB.signal()
+                }
+                semUploadDB.waitForTransfer()
             }
-            semUploadDB.waitForTransfer()
             
             if !dbUploadSuccess {
                 Logger.shared.log("[DeviceManager] ERROR: Failed to upload temp database")
