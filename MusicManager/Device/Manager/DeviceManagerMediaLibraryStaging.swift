@@ -140,9 +140,24 @@ extension DeviceManager {
         finalDBPath: String = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb",
         shmPath: String = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm",
         walPath: String = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal",
-        afc: AfcClientHandle,
+        afc: AfcClientHandle? = nil,
         logContext: String
     ) -> Bool {
+        // In hotd0g mode, use POSIX file operations directly
+        if case .hotd0g = transportMode {
+            return replaceRemoteMediaLibraryHotd0g(
+                tempDBPath: tempDBPath,
+                finalDBPath: finalDBPath,
+                shmPath: shmPath,
+                walPath: walPath,
+                logContext: logContext
+            )
+        }
+        guard let afc else {
+            Logger.shared.log("\(logContext) ERROR: AFC handle is nil")
+            return false
+        }
+
         let backupDBPath = finalDBPath + ".backup"
 
         _ = afc_remove_path(afc, shmPath)
@@ -183,6 +198,55 @@ extension DeviceManager {
         }
         _ = afc_remove_path(afc, tempDBPath)
         return false
+    }
+
+    private func replaceRemoteMediaLibraryHotd0g(
+        tempDBPath: String,
+        finalDBPath: String,
+        shmPath: String,
+        walPath: String,
+        logContext: String
+    ) -> Bool {
+        let hd = Hotd0gFileAccess()
+        let resolvedFinal = resolveITunesControlPath(finalDBPath)
+        let resolvedTemp = resolveITunesControlPath(tempDBPath)
+        let resolvedShm = resolveITunesControlPath(shmPath)
+        let resolvedWal = resolveITunesControlPath(walPath)
+        let backupPath = resolvedFinal + ".backup"
+
+        // Clean up stale files
+        try? hd.removeItem(at: resolvedShm)
+        try? hd.removeItem(at: resolvedWal)
+        try? hd.removeItem(at: backupPath)
+
+        let hasExistingFinal = hd.status(at: resolvedFinal).exists
+
+        if hasExistingFinal {
+            do {
+                try hd.moveItem(from: resolvedFinal, to: backupPath)
+            } catch {
+                Logger.shared.log("\(logContext) ERROR: Failed to move current database aside: \(error)")
+                try? hd.removeItem(at: resolvedTemp)
+                return false
+            }
+        }
+
+        do {
+            try hd.moveItem(from: resolvedTemp, to: resolvedFinal)
+            if hasExistingFinal {
+                try? hd.removeItem(at: backupPath)
+            }
+            return true
+        } catch {
+            Logger.shared.log("\(logContext) ERROR: Failed to activate staged database: \(error)")
+            if hasExistingFinal {
+                if (try? hd.moveItem(from: backupPath, to: resolvedFinal)) != nil {
+                    Logger.shared.log("\(logContext) Restored previous database after swap failure")
+                }
+            }
+            try? hd.removeItem(at: resolvedTemp)
+            return false
+        }
     }
     
 

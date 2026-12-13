@@ -176,37 +176,52 @@ extension DeviceManager {
             progress("Setting up directories...")
             Logger.shared.log("[DeviceManager] Step 2: Setting up directories")
             var afc: AfcClientHandle?
-            self.connectAfcClient(&afc)
-            
-            guard afc != nil else {
-                Logger.shared.log("[DeviceManager] ERROR: AFC client is nil")
-                DispatchQueue.main.async { completion(false) }
-                return
-            }
-            defer { afc_client_free(afc) }
-            
-            
-            
-            
-            self.ensureRemoteDirectoryExists("/iTunes_Control", afc: afc)
-            self.ensureRemoteDirectoryExists("/iTunes_Control/Music", afc: afc)
-            self.ensureRemoteDirectoryExists(musicDir, afc: afc)
-            self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes", afc: afc)
-            self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afc)
-            self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afc)
-            self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Caches", afc: afc)
-            self.ensureRemoteDirectoryExists("/iTunes_Control/Artwork", afc: afc)
-            Logger.shared.log("[DeviceManager] Step 2: Directories created")
-
-            if !hasExistingLibrary {
-                Logger.shared.log("[DeviceManager] Fresh-library path: refreshing AFC session before first upload")
-                if !self.reconnectAfcClient(&afc, reason: "fresh library bootstrap") {
-                    Logger.shared.log("[DeviceManager] ERROR: Failed to refresh AFC session for fresh library upload")
+            if case .hotd0g = self.transportMode {
+                let hd = Hotd0gFileAccess()
+                for dir in ["/iTunes_Control", "/iTunes_Control/Music", musicDir,
+                            "/iTunes_Control/iTunes", "/iTunes_Control/iTunes/Artwork",
+                            "/iTunes_Control/iTunes/Artwork/Originals",
+                            "/iTunes_Control/iTunes/Artwork/Caches", "/iTunes_Control/Artwork"] {
+                    try? hd.createDirectory(at: dir)
+                }
+            } else {
+                self.connectAfcClient(&afc)
+                guard afc != nil else {
+                    Logger.shared.log("[DeviceManager] ERROR: AFC client is nil")
                     DispatchQueue.main.async { completion(false) }
                     return
                 }
+                self.ensureRemoteDirectoryExists("/iTunes_Control", afc: afc)
+                self.ensureRemoteDirectoryExists("/iTunes_Control/Music", afc: afc)
                 self.ensureRemoteDirectoryExists(musicDir, afc: afc)
+                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes", afc: afc)
+                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afc)
                 self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afc)
+                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Caches", afc: afc)
+                self.ensureRemoteDirectoryExists("/iTunes_Control/Artwork", afc: afc)
+            }
+            Logger.shared.log("[DeviceManager] Step 2: Directories created")
+
+            // Clean up AFC when we're done, but only if it was connected
+            func cleanupAfc() { if let afc { afc_client_free(afc) } }
+
+            if !hasExistingLibrary {
+                if case .hotd0g = self.transportMode {
+                    let hd = Hotd0gFileAccess()
+                    try? hd.createDirectory(at: musicDir)
+                    try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
+                } else {
+                    var freshAfc: AfcClientHandle?
+                    self.connectAfcClient(&freshAfc)
+                    if freshAfc == nil || !self.reconnectAfcClient(&freshAfc, reason: "fresh library bootstrap") {
+                        Logger.shared.log("[DeviceManager] ERROR: Failed to refresh AFC session for fresh library upload")
+                        DispatchQueue.main.async { completion(false) }
+                        return
+                    }
+                    self.ensureRemoteDirectoryExists(musicDir, afc: freshAfc)
+                    self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: freshAfc)
+                    afc_client_free(freshAfc)
+                }
             }
 
             var dbURL: URL
@@ -300,6 +315,20 @@ extension DeviceManager {
                 for (_, song) in toUpload {
                     progress("Uploading \(uploadedCount + 1)/\(toUpload.count): \(song.title)")
                     let remotePath = "\(musicDir)/\(song.remoteFilename)"
+                    if case .hotd0g = self.transportMode {
+                        let hd = Hotd0gFileAccess()
+                        let needsSecurity = song.localURL.startAccessingSecurityScopedResource()
+                        if let data = try? Data(contentsOf: song.localURL) {
+                            if (try? hd.writeFile(data: data, to: remotePath)) != nil {
+                                uploadedCount += 1
+                                continue
+                            }
+                        }
+                        if needsSecurity { song.localURL.stopAccessingSecurityScopedResource() }
+                        Logger.shared.log("[DeviceManager] ERROR: hotd0g upload failed for \(song.title)")
+                        DispatchQueue.main.async { completion(false) }
+                        return
+                    }
                     guard self.uploadFileToDeviceWithReconnect(localURL: song.localURL, remotePath: remotePath, afc: &afc, verify: false) else {
                         Logger.shared.log("[DeviceManager] ERROR: Failed to upload \(song.title)")
                         DispatchQueue.main.async { completion(false) }
@@ -309,8 +338,14 @@ extension DeviceManager {
                 }
             }
 
-            self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afc)
-            self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afc)
+            // Ensure directories exist (hotd0g-aware)
+            if case .hotd0g = self.transportMode {
+                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork")
+                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
+            } else {
+                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afc)
+                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afc)
+            }
 
             let artworkMap = Dictionary(uniqueKeysWithValues: artworkInfo.map { ($0.itemPid, $0) })
             var artworkUploads: [(data: Data, remotePath: String, label: String)] = []
@@ -327,7 +362,11 @@ extension DeviceManager {
                 let artworkDir = "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)"
                 let artworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(artworkRelativePath)"
 
-                self.ensureRemoteDirectoryExists(artworkDir, afc: afc)
+                if case .hotd0g = self.transportMode {
+                    try? Hotd0gFileAccess().createDirectory(at: artworkDir)
+                } else {
+                    self.ensureRemoteDirectoryExists(artworkDir, afc: afc)
+                }
                 artworkUploads.append((data: artworkData, remotePath: artworkPath, label: song.title))
             }
 
@@ -342,10 +381,18 @@ extension DeviceManager {
                 }
             } else {
                 for artworkUpload in artworkUploads {
-                    if self.uploadDataToDeviceWithReconnect(artworkUpload.data, remotePath: artworkUpload.remotePath, afc: &afc, verify: false) {
-                        Logger.shared.log("[DeviceManager] Artwork uploaded: \(artworkUpload.remotePath)")
+                    if case .hotd0g = self.transportMode {
+                        if (try? Hotd0gFileAccess().writeFile(data: artworkUpload.data, to: artworkUpload.remotePath)) != nil {
+                            Logger.shared.log("[DeviceManager] Artwork uploaded (hotd0g): \(artworkUpload.remotePath)")
+                        } else {
+                            Logger.shared.log("[DeviceManager] WARNING: Artwork upload failed for: \(artworkUpload.label)")
+                        }
                     } else {
-                        Logger.shared.log("[DeviceManager] WARNING: Artwork upload failed for: \(artworkUpload.label)")
+                        if self.uploadDataToDeviceWithReconnect(artworkUpload.data, remotePath: artworkUpload.remotePath, afc: &afc, verify: false) {
+                            Logger.shared.log("[DeviceManager] Artwork uploaded: \(artworkUpload.remotePath)")
+                        } else {
+                            Logger.shared.log("[DeviceManager] WARNING: Artwork upload failed for: \(artworkUpload.label)")
+                        }
                     }
                 }
             }
@@ -737,31 +784,41 @@ extension DeviceManager {
             }
             
             
-            var afcSwap: AfcClientHandle?
-            self.connectAfcClient(&afcSwap)
-            
-            guard afcSwap != nil else {
-                Logger.shared.log("[DeviceManager] ERROR: Failed to connect AFC for atomic swap")
-                DispatchQueue.main.async { completion(false) }
-                return
-            }
-            
-            
-            guard let afcSwapHandle = afcSwap, self.replaceRemoteMediaLibrary(
-                tempDBPath: tempDBPath,
-                finalDBPath: finalDBPath,
-                shmPath: shmPath,
-                walPath: walPath,
-                afc: afcSwapHandle,
-                logContext: "[DeviceManager]"
-            ) else {
+            if case .hotd0g = self.transportMode {
+                guard self.replaceRemoteMediaLibrary(
+                    tempDBPath: tempDBPath,
+                    finalDBPath: finalDBPath,
+                    shmPath: shmPath,
+                    walPath: walPath,
+                    logContext: "[DeviceManager]"
+                ) else {
+                    DispatchQueue.main.async { completion(false) }
+                    return
+                }
+            } else {
+                var afcSwap: AfcClientHandle?
+                self.connectAfcClient(&afcSwap)
+                guard afcSwap != nil else {
+                    Logger.shared.log("[DeviceManager] ERROR: Failed to connect AFC for atomic swap")
+                    DispatchQueue.main.async { completion(false) }
+                    return
+                }
+                guard let afcSwapHandle = afcSwap, self.replaceRemoteMediaLibrary(
+                    tempDBPath: tempDBPath,
+                    finalDBPath: finalDBPath,
+                    shmPath: shmPath,
+                    walPath: walPath,
+                    afc: afcSwapHandle,
+                    logContext: "[DeviceManager]"
+                ) else {
+                    afc_client_free(afcSwap)
+                    DispatchQueue.main.async { completion(false) }
+                    return
+                }
                 afc_client_free(afcSwap)
-                DispatchQueue.main.async { completion(false) }
-                return
             }
             
             Logger.shared.log("[DeviceManager] Database swapped successfully.")
-            afc_client_free(afcSwap)
             
             if !dbUploadSuccess {
                 Logger.shared.log("[DeviceManager] ERROR: Failed to upload database")
