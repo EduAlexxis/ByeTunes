@@ -13,6 +13,10 @@
 
 #import <Foundation/Foundation.h>
 
+/// Sandbox extension functions (from the system).
+extern int64_t sandbox_extension_consume(const char *token);
+extern char *sandbox_extension_issue_file(const char *extension_class, const char *path, uint32_t flags);
+
 /// Set the carrier bookmark data. Must be valid bookmark data from
 /// [url bookmarkDataWithOptions:...]. Called once before bs_grant.
 void bs_set_carrier(NSData *bookmark);

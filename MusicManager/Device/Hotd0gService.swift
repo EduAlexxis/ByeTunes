@@ -140,7 +140,6 @@ final class Hotd0gService {
     func status(path: String) -> (exists: Bool, isDir: Bool, readable: Bool, writable: Bool, size: UInt64) {
         var st = stat()
         let exists = stat(path, &st) == 0
-        let le = exists ? 0 : errno
         if !exists { return (false, false, false, false, 0) }
         let isDir = (st.st_mode & S_IFMT) == S_IFDIR
         return (
@@ -157,12 +156,16 @@ final class Hotd0gService {
             throw Hotd0gError.pathNotAccessible(path)
         }
         defer { closedir(dir) }
-        var entries: [(String, String, Bool)] = []
+        var entries: [(name: String, fullPath: String, isDir: Bool)] = []
         while let entry = readdir(dir) {
-            let name = String(cString: entry.pointee.d_name)
+            let name = withUnsafePointer(to: entry.pointee.d_name) { ptr in
+                ptr.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen)) { cptr in
+                    String(cString: cptr)
+                }
+            }
             if name == "." || name == ".." { continue }
             let fullPath = path.hasSuffix("/") ? "\(path)\(name)" : "\(path)/\(name)"
-            let isDir = entry.pointee.d_type == DT_DIR
+            let isDir = Int32(entry.pointee.d_type) == DT_DIR
             entries.append((name, fullPath, isDir))
         }
         return entries
@@ -176,7 +179,7 @@ final class Hotd0gService {
         let size = min(maxBytes, 1024 * 1024 * 100) // cap at 100MB
         var data = Data(count: Int(size))
         let got = data.withUnsafeMutableBytes { buf in
-            read(fd, buf.baseAddress, buf.count)
+            Darwin.read(fd, buf.baseAddress, buf.count)
         }
         guard got >= 0 else { throw Hotd0gError.readFailed("errno=\(errno)") }
         data.count = got
@@ -209,7 +212,7 @@ final class Hotd0gService {
         defer { close(fd) }
         if offset > 0 { lseek(fd, off_t(offset), SEEK_SET) }
         let written = data.withUnsafeBytes { buf in
-            write(fd, buf.baseAddress, buf.count)
+            Darwin.write(fd, buf.baseAddress, buf.count)
         }
         guard written >= 0 else { throw Hotd0gError.grantFailed("write: errno=\(errno)") }
         return Int(written)

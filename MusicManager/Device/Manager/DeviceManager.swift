@@ -80,7 +80,7 @@ class DeviceManager: ObservableObject {
             if !_transportModeSet {
                 // Auto-select: hotd0g for supported OS, AFC otherwise
                 let v = ProcessInfo.processInfo.operatingSystemVersion
-                if v.majorVersion >= 15 && v.majorVersion <= 27 {
+                if v.majorVersion >= 17 && v.majorVersion <= 27 {
                     return .hotd0g
                 }
             }

@@ -138,25 +138,23 @@ final class AfcFileAccess: DeviceFileAccess {
         guard let dm else { throw Hotd0gError.notConnected }
         let sem = DispatchSemaphore(value: 0)
         var result: Data?
-        var error: Error?
+        var readError: Error?
         dm.downloadFileFromDevice(remotePath: path) { data in
             if let data {
                 result = data
             } else {
-                error = Hotd0gError.grantFailed("download failed for \(path)")
+                readError = Hotd0gError.grantFailed("download failed for \(path)")
             }
             sem.signal()
         }
         sem.waitForTransfer()
-        if let error { throw error }
+        if let readError { throw readError }
         guard let result else { throw Hotd0gError.grantFailed("no data from \(path)") }
         return result
     }
 
     func writeFile(data: Data, to path: String) throws {
         guard let dm else { throw Hotd0gError.notConnected }
-        let sem = DispatchSemaphore(value: 0)
-        var error: Error?
         var afc: AfcClientHandle?
         dm.connectAfcClient(&afc)
         guard afc != nil else { throw Hotd0gError.grantFailed("AFC connect failed") }

@@ -148,10 +148,13 @@ extension DeviceManager {
     func ensureHotd0gEscape() {
         let service = Hotd0gService.shared
         guard !service.isConnected else { return }
-        let sem = DispatchSemaphore(value: 0)
+        guard service.hasCarrier else {
+            Logger.shared.log("[DeviceManager] hotd0g: no carrier configured, AFC fallback")
+            return
+        }
+        service.loadCarrier()
         do {
-            try service.connect()
-            try service.fullEscape()
+            try service.grantITunesControl()
         } catch {
             Logger.shared.log("[DeviceManager] hotd0g escape failed: \(error)")
         }
