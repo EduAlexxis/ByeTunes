@@ -21,12 +21,6 @@ extern char *sandbox_extension_issue_file(const char *extension_class, const cha
 /// [url bookmarkDataWithOptions:...]. Called once before bs_grant.
 void bs_set_carrier(NSData *bookmark);
 
-/// Create a synthetic carrier bookmark automatically (no user interaction needed).
-/// The generated bookmark contains a valid fp: identifier with a unique blob
-/// and domain UUID, sufficient for bs_grant to work. Saves to storage if save=true.
-/// Returns the generated bookmark data.
-NSData *bs_make_carrier(void);
-
 /// Grant access to a target path under /private/var/mobile/Containers
 /// or /private/var/mobile/Media by forging a PhotosFileProvider bookmark
 /// and resolving it through the VoiceShortcuts XPC service.

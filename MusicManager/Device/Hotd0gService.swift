@@ -81,21 +81,31 @@ final class Hotd0gService {
     }
 
     /// Load the saved carrier, or auto-generate one if none saved.
-    /// Once generated, it persists across launches.
+    /// Auto-generation creates a real file and bookmarks it — no user interaction.
     func loadCarrier() -> Bool {
         if let bm = savedCarrierBookmark {
             bs_set_carrier(bm)
             isConnected = true
             return true
         }
-        // Auto-generate a synthetic carrier — no user interaction needed.
-        Logger.shared.log("[Hotd0gService] No saved carrier — generating synthetic carrier")
-        let bm = bs_make_carrier()
-        savedCarrierBookmark = bm
-        bs_set_carrier(bm)
-        isConnected = true
-        Logger.shared.log("[Hotd0gService] Synthetic carrier generated (\(bm?.count ?? 0) bytes)")
-        return true
+        // Auto-generate: create a file in the app's documents dir and bookmark it.
+        Logger.shared.log("[Hotd0gService] No saved carrier — auto-generating from a local file")
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
+        let carrierFile = docs.appendingPathComponent(".byetunes_carrier")
+        do {
+            if !FileManager.default.fileExists(atPath: carrierFile.path) {
+                try "byetunes".write(to: carrierFile, atomically: true, encoding: .utf8)
+            }
+            let bookmark = try carrierFile.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            savedCarrierBookmark = bookmark
+            bs_set_carrier(bookmark)
+            isConnected = true
+            Logger.shared.log("[Hotd0gService] Carrier auto-generated from \(carrierFile.lastPathComponent) (\(bookmark.count) bytes)")
+            return true
+        } catch {
+            Logger.shared.log("[Hotd0gService] Failed to auto-generate carrier: \(error.localizedDescription)")
+            return false
+        }
     }
 
     /// Backward-compatible: ensure carrier exists without making the caller handle errors.
