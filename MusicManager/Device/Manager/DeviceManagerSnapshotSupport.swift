@@ -22,29 +22,44 @@ extension DeviceManager {
             return
         }
         
-        if self.killMusicBeforeInjectEnabled {
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[Backup] Pre-restore Music kill \(killed ? "completed" : "skipped/failed")")
-        }
-        
-        var afc: AfcClientHandle?
-        self.connectAfcClient(&afc)
-        guard let afc else {
-            completion(false, "AFC connection failed")
+        guard self.killMusicBeforeOperation() else {
+            completion(false, "Cancelled: Music was not confirmed killed.")
             return
         }
-        defer { afc_client_free(afc) }
-        
+
+        let isHotd0g: Bool
+        if case .hotd0g = self.transportMode {
+            isHotd0g = true
+        } else {
+            isHotd0g = false
+        }
+
+        var afc: AfcClientHandle?
+        if !isHotd0g {
+            self.connectAfcClient(&afc)
+            guard afc != nil else {
+                completion(false, "AFC connection failed")
+                return
+            }
+        }
+        defer { if let afc { afc_client_free(afc) } }
+
         let finalDBPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb"
         let tempDBPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb.temp"
         let shmPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm"
         let walPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal"
         let ringtonePath = "/iTunes_Control/Ringtones/Ringtones.plist"
-        
+
         progress?("Uploading database...", 0.25)
-        _ = afc_make_directory(afc, "/iTunes_Control/iTunes")
-        _ = afc_make_directory(afc, "/iTunes_Control/Ringtones")
-        
+        if isHotd0g {
+            let hd = Hotd0gFileAccess()
+            try? hd.createDirectory(at: "/iTunes_Control/iTunes")
+            try? hd.createDirectory(at: "/iTunes_Control/Ringtones")
+        } else {
+            _ = afc_make_directory(afc, "/iTunes_Control/iTunes")
+            _ = afc_make_directory(afc, "/iTunes_Control/Ringtones")
+        }
+
         let semUploadDB = DispatchSemaphore(value: 0)
         var dbUploadOK = false
         self.uploadFileToDevice(localURL: dbLocal, remotePath: tempDBPath) { ok in
@@ -52,12 +67,12 @@ extension DeviceManager {
             semUploadDB.signal()
         }
         semUploadDB.waitForTransfer()
-        
+
         guard dbUploadOK else {
             completion(false, "Failed uploading snapshot DB")
             return
         }
-        
+
         progress?("Swapping database...", 0.55)
         guard self.replaceRemoteMediaLibrary(
             tempDBPath: tempDBPath,
@@ -71,7 +86,7 @@ extension DeviceManager {
             completion(false, "Failed swapping restored DB")
             return
         }
-        
+
         let ringtoneLocal = snapshotDir.appendingPathComponent("Ringtones.plist")
         if fm.fileExists(atPath: ringtoneLocal.path) {
             progress?("Restoring ringtones...", 0.65)
@@ -81,13 +96,19 @@ extension DeviceManager {
             }
             semRingtone.waitForTransfer()
         }
-        
+
         let artworkRoot = snapshotDir.appendingPathComponent(snapshotArtworkDirectory, isDirectory: true)
         var restoredArtwork = 0
         if fm.fileExists(atPath: artworkRoot.path) {
-            _ = afc_make_directory(afc, "/iTunes_Control/iTunes/Artwork")
-            _ = afc_make_directory(afc, "/iTunes_Control/iTunes/Artwork/Originals")
-            
+            if isHotd0g {
+                let hd = Hotd0gFileAccess()
+                try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork")
+                try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
+            } else {
+                _ = afc_make_directory(afc, "/iTunes_Control/iTunes/Artwork")
+                _ = afc_make_directory(afc, "/iTunes_Control/iTunes/Artwork/Originals")
+            }
+
             if let enumerator = fm.enumerator(at: artworkRoot, includingPropertiesForKeys: [.isRegularFileKey]) {
                 for case let fileURL as URL in enumerator {
                     let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey])
@@ -129,14 +150,6 @@ extension DeviceManager {
             return (false, "Failed creating full backup folder")
         }
 
-        var afc: AfcClientHandle?
-        self.connectAfcClient(&afc)
-        guard let afc else {
-            try? fm.removeItem(at: backupRoot)
-            return (false, "AFC unavailable for full backup")
-        }
-        defer { afc_client_free(afc) }
-
         let roots = [
             "/iTunes_Control/iTunes",
             "/iTunes_Control/Music",
@@ -144,9 +157,22 @@ extension DeviceManager {
         ]
 
         var remoteFiles: [String] = []
-        for remoteRoot in roots {
-            remoteFiles.append(contentsOf: listRemoteFilesForBackup(afc: afc, remotePath: remoteRoot))
+        var afc: AfcClientHandle?
+        if case .hotd0g = self.transportMode {
+            for remoteRoot in roots {
+                remoteFiles.append(contentsOf: listRemoteFilesForBackupHotd0g(remotePath: remoteRoot))
+            }
+        } else {
+            self.connectAfcClient(&afc)
+            guard let afcHandle = afc else {
+                try? fm.removeItem(at: backupRoot)
+                return (false, "AFC unavailable for full backup")
+            }
+            for remoteRoot in roots {
+                remoteFiles.append(contentsOf: listRemoteFilesForBackup(afc: afcHandle, remotePath: remoteRoot))
+            }
         }
+        defer { if let afc { afc_client_free(afc) } }
 
         guard !remoteFiles.isEmpty else {
             try? fm.removeItem(at: backupRoot)
@@ -158,7 +184,11 @@ extension DeviceManager {
             progress?("Copying full backup files \(index + 1)/\(remoteFiles.count)...", 0.48 + (Double(index + 1) / Double(remoteFiles.count) * 0.48))
             let relative = remotePath.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             let localURL = backupRoot.appendingPathComponent(relative)
-            copied += copyRemoteFileToLocal(afc: afc, remotePath: remotePath, localURL: localURL)
+            if let afc {
+                copied += copyRemoteFileToLocal(afc: afc, remotePath: remotePath, localURL: localURL)
+            } else {
+                copied += copyRemoteFileToLocalHotd0g(remotePath: remotePath, localURL: localURL)
+            }
         }
 
         guard copied > 0 else {
@@ -175,36 +205,56 @@ extension DeviceManager {
         Logger.shared.log("[Backup] Restoring full backup copy...")
         progress?("Preparing full backup restore...", 0.12)
 
-        if self.killMusicBeforeInjectEnabled {
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[Backup] Pre-full-restore Music kill \(killed ? "completed" : "skipped/failed")")
-        }
-
-        var afc: AfcClientHandle?
-        self.connectAfcClient(&afc)
-        guard let afc else {
-            completion(false, "AFC unavailable for full restore")
+        guard self.killMusicBeforeOperation() else {
+            completion(false, "Cancelled: Music was not confirmed killed.")
             return
         }
-        defer { afc_client_free(afc) }
-
-        progress?("Clearing device iTunes folders...", 0.28)
-        for path in ["/iTunes_Control/iTunes", "/iTunes_Control/Music", "/iTunes_Control/Ringtones"] {
-            _ = afc_remove_path_and_contents(afc, path)
-        }
-        _ = afc_make_directory(afc, "/iTunes_Control")
 
         let localITunesControl = backupRoot.appendingPathComponent("iTunes_Control", isDirectory: true)
         let filesToRestore = localFilesForBackupRestore(under: localITunesControl)
-        let restored = uploadLocalTreeToRemote(
-            afc: afc,
-            localURL: localITunesControl,
-            remotePath: "/iTunes_Control",
-            progress: { uploaded, _ in
-                let total = max(filesToRestore.count, 1)
-                progress?("Restoring full backup files \(min(uploaded, total))/\(total)...", 0.34 + (Double(min(uploaded, total)) / Double(total) * 0.58))
+        let restored: Int
+
+        if case .hotd0g = self.transportMode {
+            let hd = Hotd0gFileAccess()
+            progress?("Clearing device iTunes folders...", 0.28)
+            for path in ["/iTunes_Control/iTunes", "/iTunes_Control/Music", "/iTunes_Control/Ringtones"] {
+                try? removeItemRecursivelyHotd0g(path)
             }
-        )
+            try? hd.createDirectory(at: "/iTunes_Control")
+
+            restored = uploadLocalTreeToRemoteHotd0g(
+                localURL: localITunesControl,
+                remotePath: "/iTunes_Control",
+                progress: { uploaded, _ in
+                    let total = max(filesToRestore.count, 1)
+                    progress?("Restoring full backup files \(min(uploaded, total))/\(total)...", 0.34 + (Double(min(uploaded, total)) / Double(total) * 0.58))
+                }
+            )
+        } else {
+            var afc: AfcClientHandle?
+            self.connectAfcClient(&afc)
+            guard let afc else {
+                completion(false, "AFC unavailable for full restore")
+                return
+            }
+
+            progress?("Clearing device iTunes folders...", 0.28)
+            for path in ["/iTunes_Control/iTunes", "/iTunes_Control/Music", "/iTunes_Control/Ringtones"] {
+                _ = afc_remove_path_and_contents(afc, path)
+            }
+            _ = afc_make_directory(afc, "/iTunes_Control")
+
+            restored = uploadLocalTreeToRemote(
+                afc: afc,
+                localURL: localITunesControl,
+                remotePath: "/iTunes_Control",
+                progress: { uploaded, _ in
+                    let total = max(filesToRestore.count, 1)
+                    progress?("Restoring full backup files \(min(uploaded, total))/\(total)...", 0.34 + (Double(min(uploaded, total)) / Double(total) * 0.58))
+                }
+            )
+            afc_client_free(afc)
+        }
 
         guard restored > 0 else {
             completion(false, "No files restored from full backup")
@@ -330,6 +380,92 @@ extension DeviceManager {
         uploadedCount += 1
         progress?(uploadedCount, remotePath)
         return 1
+    }
+
+    func listRemoteFilesForBackupHotd0g(remotePath: String) -> [String] {
+        let hd = Hotd0gFileAccess()
+        let status = hd.status(at: remotePath)
+        guard status.exists else { return [] }
+        guard status.isDirectory else { return [remotePath] }
+
+        guard let entries = try? hd.listDirectory(at: remotePath) else { return [] }
+        var files: [String] = []
+        for name in entries {
+            files.append(contentsOf: listRemoteFilesForBackupHotd0g(remotePath: "\(remotePath)/\(name)"))
+        }
+        return files
+    }
+
+    func copyRemoteFileToLocalHotd0g(remotePath: String, localURL: URL) -> Int {
+        let hd = Hotd0gFileAccess()
+        guard let data = try? hd.readFile(at: remotePath), !data.isEmpty else { return 0 }
+        do {
+            try FileManager.default.createDirectory(at: localURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: localURL)
+            return 1
+        } catch {
+            Logger.shared.log("[Backup] Failed saving \(remotePath) (hotd0g): \(error)")
+            return 0
+        }
+    }
+
+    func uploadLocalTreeToRemoteHotd0g(localURL: URL, remotePath: String, progress: ((Int, String) -> Void)? = nil) -> Int {
+        var uploadedCount = 0
+        return uploadLocalTreeToRemoteHotd0g(localURL: localURL, remotePath: remotePath, progress: progress, uploadedCount: &uploadedCount)
+    }
+
+    func uploadLocalTreeToRemoteHotd0g(localURL: URL, remotePath: String, progress: ((Int, String) -> Void)?, uploadedCount: inout Int) -> Int {
+        let fm = FileManager.default
+        let hd = Hotd0gFileAccess()
+        guard let values = try? localURL.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey]) else {
+            return 0
+        }
+
+        if values.isDirectory == true {
+            try? hd.createDirectory(at: remotePath)
+            guard let entries = try? fm.contentsOfDirectory(at: localURL, includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey], options: [.skipsHiddenFiles]) else {
+                return 0
+            }
+
+            var uploaded = 0
+            for entry in entries {
+                uploaded += uploadLocalTreeToRemoteHotd0g(
+                    localURL: entry,
+                    remotePath: "\(remotePath)/\(entry.lastPathComponent)",
+                    progress: progress,
+                    uploadedCount: &uploadedCount
+                )
+            }
+            return uploaded
+        }
+
+        guard values.isRegularFile == true,
+              let data = try? Data(contentsOf: localURL) else {
+            return 0
+        }
+
+        guard (try? hd.writeFile(data: data, to: remotePath)) != nil else {
+            return 0
+        }
+
+        uploadedCount += 1
+        progress?(uploadedCount, remotePath)
+        return 1
+    }
+
+    /// Recursively remove a remote path via hotd0g (AFC's afc_remove_path_and_contents equivalent).
+    func removeItemRecursivelyHotd0g(_ remotePath: String) throws {
+        let hd = Hotd0gFileAccess()
+        let status = hd.status(at: remotePath)
+        guard status.exists else { return }
+        if status.isDirectory {
+            if let entries = try? hd.listDirectory(at: remotePath) {
+                for name in entries {
+                    try? removeItemRecursivelyHotd0g("\(remotePath)/\(name)")
+                }
+            }
+        }
+        try hd.removeItem(at: remotePath)
     }
 
     func localFilesForBackupRestore(under root: URL) -> [URL] {

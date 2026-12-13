@@ -34,9 +34,9 @@ extension DeviceManager {
 
             progress?("Preparing backup...", nil)
             let fullBackupEnabled = forceDbOnly ? false : forceFullBackup
-            if self.killMusicBeforeInjectEnabled {
-                let killed = self.terminateMusicAppIfRunning()
-                Logger.shared.log("[Backup] Pre-snapshot Music kill \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
             }
 
             let formatter = DateFormatter()

@@ -56,14 +56,22 @@ extension DeviceManager {
             }
             plistSem.waitForTransfer()
 
-            var afcDir: AfcClientHandle?
-            self.connectAfcClient(&afcDir)
-            if afcDir != nil {
-                afc_make_directory(afcDir, primaryRoot)
-                afc_make_directory(afcDir, "\(primaryRoot)/Sync")
-                afc_make_directory(afcDir, legacyRoot)
-                afc_make_directory(afcDir, "\(legacyRoot)/Sync")
-                afc_client_free(afcDir)
+            if case .hotd0g = self.transportMode {
+                let hd = Hotd0gFileAccess()
+                try? hd.createDirectory(at: primaryRoot)
+                try? hd.createDirectory(at: "\(primaryRoot)/Sync")
+                try? hd.createDirectory(at: legacyRoot)
+                try? hd.createDirectory(at: "\(legacyRoot)/Sync")
+            } else {
+                var afcDir: AfcClientHandle?
+                self.connectAfcClient(&afcDir)
+                if afcDir != nil {
+                    afc_make_directory(afcDir, primaryRoot)
+                    afc_make_directory(afcDir, "\(primaryRoot)/Sync")
+                    afc_make_directory(afcDir, legacyRoot)
+                    afc_make_directory(afcDir, "\(legacyRoot)/Sync")
+                    afc_client_free(afcDir)
+                }
             }
 
             progress("Uploading ringtones...")
@@ -160,11 +168,12 @@ extension DeviceManager {
             if requiresRingtoneDBEntries && !uploadedRingtones.isEmpty {
                 progress("Updating ringtone database...")
                 Logger.shared.log("[Ringtone-DB] iOS \(dbVersion.major) detected: inserting DB rows for \(uploadedRingtones.count) ringtone(s)")
-                if self.killMusicBeforeInjectEnabled {
-                    let killed = self.terminateMusicAppIfRunning()
-                    Logger.shared.log("[SyncLifecycle] Music pre-kill for ringtones \(killed ? "completed" : "skipped/failed")")
+                guard self.killMusicBeforeOperation() else {
+                    Logger.shared.log("[SyncLifecycle] Ringtone injection cancelled: Music not confirmed killed")
+                    DispatchQueue.main.async { completion(false) }
+                    return
                 }
-                
+
                 var dbData: Data?
                 var walData: Data?
                 var shmData: Data?
@@ -220,24 +229,38 @@ extension DeviceManager {
                     uploadSem.waitForTransfer()
                     
                     if uploadOK {
-                        var afcSwap: AfcClientHandle?
-                        self.connectAfcClient(&afcSwap)
-                        if let afcSwap {
+                        if case .hotd0g = self.transportMode {
                             if self.replaceRemoteMediaLibrary(
                                 tempDBPath: tempDBPath,
                                 finalDBPath: finalDBPath,
                                 shmPath: shmPath,
                                 walPath: walPath,
-                                afc: afcSwap,
                                 logContext: "[Ringtone-DB]"
                             ) {
                                 Logger.shared.log("[Ringtone-DB] Database swapped successfully with ringtone entries")
                             } else {
                                 Logger.shared.log("[Ringtone-DB] Failed to swap database after ringtone insert")
                             }
-                            afc_client_free(afcSwap)
                         } else {
-                            Logger.shared.log("[Ringtone-DB] Could not open AFC for database swap")
+                            var afcSwap: AfcClientHandle?
+                            self.connectAfcClient(&afcSwap)
+                            if let afcSwap {
+                                if self.replaceRemoteMediaLibrary(
+                                    tempDBPath: tempDBPath,
+                                    finalDBPath: finalDBPath,
+                                    shmPath: shmPath,
+                                    walPath: walPath,
+                                    afc: afcSwap,
+                                    logContext: "[Ringtone-DB]"
+                                ) {
+                                    Logger.shared.log("[Ringtone-DB] Database swapped successfully with ringtone entries")
+                                } else {
+                                    Logger.shared.log("[Ringtone-DB] Failed to swap database after ringtone insert")
+                                }
+                                afc_client_free(afcSwap)
+                            } else {
+                                Logger.shared.log("[Ringtone-DB] Could not open AFC for database swap")
+                            }
                         }
                     } else {
                         Logger.shared.log("[Ringtone-DB] Failed to upload updated ringtone database")

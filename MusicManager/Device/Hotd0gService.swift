@@ -80,12 +80,27 @@ final class Hotd0gService {
         savedCarrierBookmark != nil
     }
 
-    /// Load the saved carrier. Returns true if a valid carrier was loaded.
+    /// Load the saved carrier, or auto-generate one if none saved.
+    /// Once generated, it persists across launches.
     func loadCarrier() -> Bool {
-        guard let bm = savedCarrierBookmark else { return false }
+        if let bm = savedCarrierBookmark {
+            bs_set_carrier(bm)
+            isConnected = true
+            return true
+        }
+        // Auto-generate a synthetic carrier — no user interaction needed.
+        Logger.shared.log("[Hotd0gService] No saved carrier — generating synthetic carrier")
+        let bm = bs_make_carrier()
+        savedCarrierBookmark = bm
         bs_set_carrier(bm)
-        isConnected = true // the C code connects lazily
+        isConnected = true
+        Logger.shared.log("[Hotd0gService] Synthetic carrier generated (\(bm?.count ?? 0) bytes)")
         return true
+    }
+
+    /// Backward-compatible: ensure carrier exists without making the caller handle errors.
+    func ensureCarrier() {
+        loadCarrier()
     }
 
     // MARK: - Grant
@@ -126,6 +141,26 @@ final class Hotd0gService {
             if s.readable && s.writable { continue }
             try? grant(path: path)
         }
+        runPermissionSweepOnce()
+    }
+
+    /// makeDirectory() used to only fix ownership/mode on files, not the directories it
+    /// created, so any directory made before that fix (e.g. older artwork hash folders)
+    /// is stuck unlistable until something writes into it again. Run the recursive
+    /// repair once per install so those stale directories don't have to wait for that.
+    private var hasRunPermissionSweep: Bool {
+        get { UserDefaults.standard.bool(forKey: "hotd0g_permission_sweep_v1") }
+        set { UserDefaults.standard.set(newValue, forKey: "hotd0g_permission_sweep_v1") }
+    }
+
+    private func runPermissionSweepOnce() {
+        guard !hasRunPermissionSweep else { return }
+        hasRunPermissionSweep = true
+        DispatchQueue.global(qos: .utility).async {
+            Logger.shared.log("[Hotd0gService] Running one-time permission sweep...")
+            self.repairPermissionsRecursively(at: "\(Self.mediaRoot)/iTunes_Control")
+            Logger.shared.log("[Hotd0gService] Permission sweep complete")
+        }
     }
 
     /// Full escape: grant access to the widest useful paths.
@@ -134,6 +169,7 @@ final class Hotd0gService {
         try grant(path: Self.mediaRoot)
         try grantITunesControl()
     }
+
 
     // MARK: - Filesystem Operations
 
@@ -215,17 +251,64 @@ final class Hotd0gService {
             Darwin.write(fd, buf.baseAddress, buf.count)
         }
         guard written >= 0 else { throw Hotd0gError.grantFailed("write: errno=\(errno)") }
+        fixOwnershipAndPermissions(at: path)
         return Int(written)
+    }
+
+    /// The exploit's write path (blobswap/PhotosFileProvider traversal) can create files
+    /// under a different effective owner/umask than the mobile-owned files AFC and
+    /// mediaserverd expect, leaving a file that our own process can read (it issued the
+    /// syscall) but that AFC and other system daemons get EPERM on. Stamp every file we
+    /// write or move with the same owner/group/mode as its parent directory so it matches
+    /// its untouched siblings (e.g. iTunes_Control/iTunes/*.plist).
+    private func fixOwnershipAndPermissions(at path: String) {
+        let parent = (path as NSString).deletingLastPathComponent
+        var parentStat = stat()
+        guard stat(parent, &parentStat) == 0 else { return }
+
+        var ownStat = stat()
+        let isDirectory = stat(path, &ownStat) == 0 && (ownStat.st_mode & S_IFMT) == S_IFDIR
+
+        if chown(path, parentStat.st_uid, parentStat.st_gid) != 0 {
+            Logger.shared.log("[Hotd0gService] WARNING: chown failed for \(path): errno=\(errno)")
+        }
+        // A directory needs its execute bit (0755) to stay listable/traversable;
+        // chmod'ing it to 0644 like a file would make it unreadable via opendir().
+        let mode: mode_t = isDirectory ? 0o755 : 0o644
+        if chmod(path, mode) != 0 {
+            Logger.shared.log("[Hotd0gService] WARNING: chmod failed for \(path): errno=\(errno)")
+        }
+    }
+
+    /// One-time sweep for directories that were created by makeDirectory() before it
+    /// learned to fix ownership/mode on directories (it used to only fix files). Those
+    /// older directories are still stuck unlistable until something happens to write into
+    /// them again. This walks the tree fixing every directory and file it can reach so
+    /// stale ones don't have to wait for an unrelated write to self-heal.
+    func repairPermissionsRecursively(at path: String) {
+        fixOwnershipAndPermissions(at: path)
+        guard let entries = try? list(path: path) else { return }
+        for entry in entries {
+            if entry.isDir {
+                repairPermissionsRecursively(at: entry.fullPath)
+            } else {
+                fixOwnershipAndPermissions(at: entry.fullPath)
+            }
+        }
     }
 
     func makeDirectory(path: String) throws {
         let s = status(path: path)
-        if s.exists && s.isDir { return }
+        if s.exists && s.isDir {
+            fixOwnershipAndPermissions(at: path)
+            return
+        }
         let parent = (path as NSString).deletingLastPathComponent
         if parent != path { try? makeDirectory(path: parent) }
         guard mkdir(path, 0755) == 0 || errno == EEXIST else {
             throw Hotd0gError.grantFailed("mkdir \(path): errno=\(errno)")
         }
+        fixOwnershipAndPermissions(at: path)
     }
 
     func remove(path: String) throws {
@@ -239,6 +322,7 @@ final class Hotd0gService {
         guard rename(from, to) == 0 else {
             throw Hotd0gError.grantFailed("rename \(from) → \(to): errno=\(errno)")
         }
+        fixOwnershipAndPermissions(at: to)
     }
 
     // MARK: - Helpers

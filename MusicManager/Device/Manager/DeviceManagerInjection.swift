@@ -74,12 +74,13 @@ extension DeviceManager {
                 DispatchQueue.main.async { completion(unreadableTitles.isEmpty) }
                 return
             }
-            if self.killMusicBeforeInjectEnabled {
-                progress("Preparing device state...")
-                let killed = self.terminateMusicAppIfRunning()
-                Logger.shared.log("[SyncLifecycle] Music pre-kill \(killed ? "completed" : "skipped/failed")")
+            progress("Preparing device state...")
+            guard self.killMusicBeforeOperation() else {
+                Logger.shared.log("[SyncLifecycle] Injection cancelled: Music not confirmed killed")
+                DispatchQueue.main.async { completion(false) }
+                return
             }
-            
+
             let musicDir = self.resolvePrimaryMusicDirectory()
             
             Logger.shared.log("[DeviceManager] Step 0: Listing existing files in \(musicDir)")
@@ -419,20 +420,33 @@ extension DeviceManager {
             let finalDBPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb"
             let shmPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm"
             let walPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal"
-            let dbUploadSuccess = self.uploadFileToDeviceWithReconnect(localURL: dbURL, remotePath: tempDBPath, afc: &afc)
-            
+
+            var dbUploadSuccess = false
+            if case .hotd0g = self.transportMode {
+                do {
+                    let data = try Data(contentsOf: dbURL)
+                    try Hotd0gFileAccess().writeFile(data: data, to: tempDBPath)
+                    Logger.shared.log("[DeviceManager] Uploaded \(data.count) bytes to \(tempDBPath) (hotd0g)")
+                    dbUploadSuccess = true
+                } catch {
+                    Logger.shared.log("[DeviceManager] hotd0g db upload failed: \(error)")
+                }
+            } else {
+                dbUploadSuccess = self.uploadFileToDeviceWithReconnect(localURL: dbURL, remotePath: tempDBPath, afc: &afc)
+            }
+
             if !dbUploadSuccess {
                 Logger.shared.log("[DeviceManager] ERROR: Failed to upload temp database")
                 DispatchQueue.main.async { completion(false) }
                 return
             }
 
-            guard let afcHandle = afc, self.replaceRemoteMediaLibrary(
+            guard self.replaceRemoteMediaLibrary(
                 tempDBPath: tempDBPath,
                 finalDBPath: finalDBPath,
                 shmPath: shmPath,
                 walPath: walPath,
-                afc: afcHandle,
+                afc: afc,
                 logContext: "[DeviceManager]"
             ) else {
                 DispatchQueue.main.async { completion(false) }
@@ -647,8 +661,14 @@ extension DeviceManager {
                 DispatchQueue.main.async { completion(false) }
                 return
             }
-            
-            
+
+            progress("Preparing device state...")
+            guard self.killMusicBeforeOperation() else {
+                Logger.shared.log("[SyncLifecycle] Playlist injection cancelled: Music not confirmed killed")
+                DispatchQueue.main.async { completion(false) }
+                return
+            }
+
             progress("Uploading songs...")
             
             var uploadedCount = 0
@@ -701,11 +721,21 @@ extension DeviceManager {
             
 
             var artworkUploads: [(data: Data, remotePath: String, label: String)] = []
+            let isHotd0gArtwork: Bool
+            if case .hotd0g = self.transportMode {
+                isHotd0gArtwork = true
+                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork")
+                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
+            } else {
+                isHotd0gArtwork = false
+            }
             var afcArtwork: AfcClientHandle?
-            self.connectAfcClient(&afcArtwork)
-            if afcArtwork != nil {
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afcArtwork)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afcArtwork)
+            if !isHotd0gArtwork {
+                self.connectAfcClient(&afcArtwork)
+                if afcArtwork != nil {
+                    self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afcArtwork)
+                    self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afcArtwork)
+                }
             }
 
             var artworkIndex = 0
@@ -717,7 +747,9 @@ extension DeviceManager {
                 let artworkRelativePath = info.artworkHash
                 let folderName = artworkRelativePath.components(separatedBy: "/").first ?? "00"
                 let artworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(artworkRelativePath)"
-                if afcArtwork != nil {
+                if isHotd0gArtwork {
+                    try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)")
+                } else if afcArtwork != nil {
                     self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals/\(folderName)", afc: afcArtwork)
                 }
                 artworkUploads.append((data: artworkData, remotePath: artworkPath, label: song.title))
@@ -736,6 +768,14 @@ extension DeviceManager {
                 )
                 if !artworkUploadResult.success {
                     Logger.shared.log("[DeviceManager] WARNING: Some playlist artwork uploads failed during parallel transfer")
+                }
+            } else if isHotd0gArtwork {
+                for artworkUpload in artworkUploads {
+                    if (try? Hotd0gFileAccess().writeFile(data: artworkUpload.data, to: artworkUpload.remotePath)) != nil {
+                        Logger.shared.log("[DeviceManager] Artwork uploaded (hotd0g): \(artworkUpload.remotePath)")
+                    } else {
+                        Logger.shared.log("[DeviceManager] WARNING: Artwork upload failed for: \(artworkUpload.label)")
+                    }
                 }
             } else {
                 var afcArtworkSequential: AfcClientHandle?

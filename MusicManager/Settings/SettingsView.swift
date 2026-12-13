@@ -40,6 +40,7 @@ struct SettingsView: View {
     @AppStorage("backgroundDownloadsEnabled") var backgroundDownloadsEnabled = false
     @AppStorage("downloadSearchProvider") var downloadSearchProvider = DownloadSearchProviderOption.deezer.rawValue
     @AppStorage("yoinkifyFormat") var yoinkifyFormat = "flac"
+    @AppStorage("musicKillPopupSuppressed") var musicKillPopupSuppressed = false
 
     // MARK: - Body
     var body: some View {
@@ -145,8 +146,6 @@ struct SettingsView: View {
                     .padding(.top, 8 + max(0, 28 - proxy.safeAreaInsets.top))
 
                 connectionSection
-
-                mobileDataSection
 
                 repairSection
 

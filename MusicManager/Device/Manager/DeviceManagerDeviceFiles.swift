@@ -37,17 +37,26 @@ extension DeviceManager {
     }
     
     func getDatabaseVersion() -> DatabaseVersion {
+        // In hotd0g mode we ARE the device being managed — connectLockdownClient needs
+        // the RemotePairing/RSD tunnel, which hotd0g never opens (see killMusicBeforeOperation),
+        // so getDeviceProductVersion() always fails here. Read the OS version locally instead.
+        if case .hotd0g = transportMode {
+            let v = ProcessInfo.processInfo.operatingSystemVersion
+            Logger.shared.log("[DeviceManager] Detected device version (local, hotd0g): \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)")
+            return .ios(v.majorVersion, minor: v.minorVersion, patch: v.patchVersion)
+        }
+
         guard let versionString = getDeviceProductVersion() else {
             Logger.shared.log("[DeviceManager] Could not detect version, defaulting to iOS 16/26 schema")
             return .ios(16)
         }
-        
+
         Logger.shared.log("[DeviceManager] Detected device version: \(versionString)")
         let components = versionString.split(separator: ".").compactMap { Int($0) }
         guard let major = components.first else { return .ios(16) }
         let minor = components.count > 1 ? components[1] : 0
         let patch = components.count > 2 ? components[2] : 0
-        
+
         return .ios(major, minor: minor, patch: patch)
     }
 
@@ -177,6 +186,11 @@ extension DeviceManager {
 
         if case .hotd0g = transportMode {
             DispatchQueue.global(qos: .userInitiated).async {
+                guard self.killMusicBeforeOperation() else {
+                    Logger.shared.log("[DeviceManager] Library nuke cancelled: Music not confirmed killed")
+                    completion(false)
+                    return
+                }
                 self.ensureHotd0gEscape()
                 do {
                     let access = Hotd0gFileAccess()
@@ -210,9 +224,10 @@ extension DeviceManager {
 
     private func deleteViaAFC(completion: @escaping (Bool) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            if self.killMusicBeforeInjectEnabled {
-                let killed = self.terminateMusicAppIfRunning()
-                Logger.shared.log("[DeviceManager] Pre-delete Music kill \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                Logger.shared.log("[DeviceManager] Delete cancelled: Music not confirmed killed")
+                completion(false)
+                return
             }
 
             var afc: AfcClientHandle?

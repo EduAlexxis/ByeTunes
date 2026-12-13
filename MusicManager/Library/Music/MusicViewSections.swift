@@ -3,21 +3,6 @@ import SwiftUI
 extension MusicView {
     static let wideLayoutMinimumWidth: CGFloat = 700
 
-    var connectionBadge: some View {
-                        HStack(spacing: 6) {
-                            Circle()
-                                .fill(manager.heartbeatReady ? Color.green : Color.red)
-                                .frame(width: 8, height: 8)
-                            Text(manager.connectionStatus)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color(.systemGray6))
-                        .clipShape(Capsule())
-    }
-
     var addSongsButton: some View {
                     Button {
                         showingMusicPicker = true
@@ -345,11 +330,8 @@ extension MusicView {
     var compactLayout: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 10) {
-                    Text("Music")
-                        .font(.system(size: 34, weight: .bold))
-                    connectionBadge
-                }
+                Text("Music")
+                    .font(.system(size: 34, weight: .bold))
             }
             .padding(.top, 0)
 
@@ -377,14 +359,6 @@ extension MusicView {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Music")
                         .font(.system(size: 34, weight: .bold))
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(manager.heartbeatReady ? Color.green : Color.red)
-                            .frame(width: 8, height: 8)
-                        Text(manager.connectionStatus)
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
                 }
                 queueSection
             }

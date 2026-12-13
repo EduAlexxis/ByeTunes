@@ -35,8 +35,10 @@ extension DeviceManager {
             }
 
             progress("Preparing alphabetical order repair...")
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill for alphabetical repair \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "alphabetical_sort_fix") else {
                 completion(false, "Could not stage MediaLibrary.sqlitedb.")
@@ -108,6 +110,16 @@ extension DeviceManager {
     }
     
     private func directoryNames(_ path: String, afc: AfcClientHandle?) -> [String]? {
+        if case .hotd0g = transportMode {
+            let hd = Hotd0gFileAccess()
+            let status = hd.status(at: path)
+            guard status.exists else { return [] }
+            guard let entries = try? hd.listDirectory(at: path) else {
+                Logger.shared.log("[Doctor] Could not list \(path) (hotd0g)")
+                return nil
+            }
+            return entries
+        }
         var entries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
         var count = 0
         if let error = afc_list_directory(afc, path, &entries, &count) {
@@ -239,10 +251,14 @@ extension DeviceManager {
 
         progress("Scanning device folders...", 0.5)
         var afc: AfcClientHandle?
-        self.connectAfcClient(&afc)
-        guard afc != nil else {
-            completion(false, "Failed to establish AFC filesystem session.")
-            return
+        if case .hotd0g = self.transportMode {
+            // directoryNames/removal below use Hotd0gFileAccess directly; no AFC handle needed.
+        } else {
+            self.connectAfcClient(&afc)
+            guard afc != nil else {
+                completion(false, "Failed to establish AFC filesystem session.")
+                return
+            }
         }
         defer {
             if let a = afc {
@@ -326,17 +342,26 @@ extension DeviceManager {
 
         progress("Cleaning orphaned storage...", 0.75)
         var deletedOrphanAudio = 0
-        for path in orphanedAudioPaths {
-            let err = afc_remove_path(afc, path)
-            if err == nil { deletedOrphanAudio += 1 }
-            else { idevice_error_free(err) }
-        }
-        
         var deletedOrphanArtwork = 0
-        for path in orphanedArtworkPaths {
-            let err = afc_remove_path(afc, path)
-            if err == nil { deletedOrphanArtwork += 1 }
-            else { idevice_error_free(err) }
+        if case .hotd0g = self.transportMode {
+            let hd = Hotd0gFileAccess()
+            for path in orphanedAudioPaths {
+                if (try? hd.removeItem(at: path)) != nil { deletedOrphanAudio += 1 }
+            }
+            for path in orphanedArtworkPaths {
+                if (try? hd.removeItem(at: path)) != nil { deletedOrphanArtwork += 1 }
+            }
+        } else {
+            for path in orphanedAudioPaths {
+                let err = afc_remove_path(afc, path)
+                if err == nil { deletedOrphanAudio += 1 }
+                else { idevice_error_free(err) }
+            }
+            for path in orphanedArtworkPaths {
+                let err = afc_remove_path(afc, path)
+                if err == nil { deletedOrphanArtwork += 1 }
+                else { idevice_error_free(err) }
+            }
         }
         
         progress("Cleaning database records...", 0.85)
@@ -406,25 +431,48 @@ extension DeviceManager {
         let finalDBPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb"
         let shmPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm"
         let walPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal"
-        
-        let dbUploadSuccess = self.uploadFileToDeviceWithReconnect(localURL: localTempURL, remotePath: tempDBPath, afc: &afc)
-        guard dbUploadSuccess else {
-            completion(false, "Failed to upload staged database.")
+
+        guard self.killMusicBeforeOperation() else {
+            completion(false, "Cancelled: Music was not confirmed killed.")
             return
         }
-        
-        guard let finalAfc = afc, self.replaceRemoteMediaLibrary(
-            tempDBPath: tempDBPath,
-            finalDBPath: finalDBPath,
-            shmPath: shmPath,
-            walPath: walPath,
-            afc: finalAfc,
-            logContext: "[Doctor]"
-        ) else {
-            completion(false, "Failed to swap database on device.")
-            return
+
+        if case .hotd0g = self.transportMode {
+            guard let localData = try? Data(contentsOf: localTempURL),
+                  (try? Hotd0gFileAccess().writeFile(data: localData, to: tempDBPath)) != nil else {
+                completion(false, "Failed to upload staged database.")
+                return
+            }
+            guard self.replaceRemoteMediaLibrary(
+                tempDBPath: tempDBPath,
+                finalDBPath: finalDBPath,
+                shmPath: shmPath,
+                walPath: walPath,
+                logContext: "[Doctor]"
+            ) else {
+                completion(false, "Failed to swap database on device.")
+                return
+            }
+        } else {
+            let dbUploadSuccess = self.uploadFileToDeviceWithReconnect(localURL: localTempURL, remotePath: tempDBPath, afc: &afc)
+            guard dbUploadSuccess else {
+                completion(false, "Failed to upload staged database.")
+                return
+            }
+
+            guard let finalAfc = afc, self.replaceRemoteMediaLibrary(
+                tempDBPath: tempDBPath,
+                finalDBPath: finalDBPath,
+                shmPath: shmPath,
+                walPath: walPath,
+                afc: finalAfc,
+                logContext: "[Doctor]"
+            ) else {
+                completion(false, "Failed to swap database on device.")
+                return
+            }
         }
-        
+
         progress("Swapping databases...", 0.95)
         self.sendSyncFinishedNotification()
         

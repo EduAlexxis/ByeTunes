@@ -148,11 +148,7 @@ extension DeviceManager {
     func ensureHotd0gEscape() {
         let service = Hotd0gService.shared
         guard !service.isConnected else { return }
-        guard service.hasCarrier else {
-            Logger.shared.log("[DeviceManager] hotd0g: no carrier configured, AFC fallback")
-            return
-        }
-        service.loadCarrier()
+        service.ensureCarrier()
         do {
             try service.grantITunesControl()
         } catch {
@@ -283,6 +279,26 @@ extension DeviceManager {
     ) -> (success: Bool, uploadedCount: Int) {
         guard !uploads.isEmpty else { return (true, 0) }
 
+        if case .hotd0g = transportMode {
+            let hd = Hotd0gFileAccess()
+            var uploadedCount = 0
+            for upload in uploads {
+                let needsSecurity = upload.localURL.startAccessingSecurityScopedResource()
+                defer { if needsSecurity { upload.localURL.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: upload.localURL),
+                      (try? hd.writeFile(data: data, to: upload.remotePath)) != nil else {
+                    Logger.shared.log("[DeviceManager] ERROR: hotd0g batch upload failed for \(upload.label)")
+                    return (false, uploadedCount)
+                }
+                uploadedCount += 1
+                let done = uploadedCount
+                DispatchQueue.main.async {
+                    progress("\(progressLabel) \(done)/\(uploads.count)...")
+                }
+            }
+            return (true, uploadedCount)
+        }
+
         let concurrency = preferredParallelUploadCount(for: uploads.count)
         let chunkSize = max(concurrency, min(uploads.count, concurrency * 3))
         let lock = NSLock()
@@ -368,6 +384,24 @@ extension DeviceManager {
         progress: @escaping (String) -> Void
     ) -> (success: Bool, uploadedCount: Int) {
         guard !uploads.isEmpty else { return (true, 0) }
+
+        if case .hotd0g = transportMode {
+            let hd = Hotd0gFileAccess()
+            var uploadedCount = 0
+            for upload in uploads {
+                guard (try? hd.writeFile(data: upload.data, to: upload.remotePath)) != nil else {
+                    Logger.shared.log("[DeviceManager] ERROR: hotd0g batch data upload failed for \(upload.label)")
+                    return (false, uploadedCount)
+                }
+                uploadedCount += 1
+                Logger.shared.log("[DeviceManager] Artwork uploaded (hotd0g): \(upload.remotePath)")
+                let done = uploadedCount
+                DispatchQueue.main.async {
+                    progress("\(progressLabel) \(done)/\(uploads.count)...")
+                }
+            }
+            return (true, uploadedCount)
+        }
 
         let concurrency = preferredParallelUploadCount(for: uploads.count)
         let chunkSize = max(concurrency, min(uploads.count, concurrency * 3))

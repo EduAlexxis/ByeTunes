@@ -56,8 +56,10 @@ extension DeviceManager {
             }
 
             progress("Preparing device...")
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill for database injection \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             progress("Uploading database...")
             guard self.commitStagedMediaLibrary(localDbURL: stagedURL) else {

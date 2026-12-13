@@ -127,6 +127,10 @@ extension DeviceManager {
 
         guard uploaded else { return false }
 
+        if case .hotd0g = transportMode {
+            return replaceRemoteMediaLibrary(tempDBPath: tempDBPath, logContext: "[DeviceManager]")
+        }
+
         var afc: AfcClientHandle?
         self.connectAfcClient(&afc)
         guard let afc else { return false }
@@ -236,6 +240,7 @@ extension DeviceManager {
             if hasExistingFinal {
                 try? hd.removeItem(at: backupPath)
             }
+            announceSyncFinishedToMusicApp()
             return true
         } catch {
             Logger.shared.log("\(logContext) ERROR: Failed to activate staged database: \(error)")
@@ -406,22 +411,42 @@ extension DeviceManager {
 
     func cleanUpOrphanedFiles(validFilenames: Set<String>, musicDir: String, completion: @escaping (Int) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
+            if case .hotd0g = self.transportMode {
+                let hd = Hotd0gFileAccess()
+                guard let entries = try? hd.listDirectory(at: musicDir) else {
+                    Logger.shared.log("[DeviceManager] GC: Failed to list \(musicDir) (hotd0g)")
+                    completion(0)
+                    return
+                }
+                var deletedCount = 0
+                for filename in entries {
+                    guard !validFilenames.contains(filename) else { continue }
+                    let path = "\(musicDir)/\(filename)"
+                    Logger.shared.log("[DeviceManager] GC: Deleting orphan -> \(filename)")
+                    if (try? hd.removeItem(at: path)) != nil {
+                        deletedCount += 1
+                    }
+                }
+                completion(deletedCount)
+                return
+            }
+
             var afc: AfcClientHandle?
             self.connectAfcClient(&afc)
-            
+
             guard afc != nil else {
                 Logger.shared.log("[DeviceManager] GC: Failed to connect AFC")
                 completion(0)
                 return
             }
-            
+
             var entries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
             var count: Int = 0
-            
+
             let err = afc_list_directory(afc, musicDir, &entries, &count)
-            
+
             var deletedCount = 0
-            
+
             if err == nil, let list = entries {
                 for i in 0..<count {
                     if let ptr = list[i] {
@@ -438,7 +463,7 @@ extension DeviceManager {
                 }
                 free(entries)
             }
-            
+
             afc_client_free(afc)
             completion(deletedCount)
         }

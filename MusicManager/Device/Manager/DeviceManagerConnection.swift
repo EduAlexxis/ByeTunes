@@ -198,27 +198,20 @@ extension DeviceManager {
                 completion?(true)
                 return
             }
-            // Not connected yet — try loading carrier and granting
+            // Not connected yet — try loading/generating carrier and granting
             DispatchQueue.global(qos: .userInitiated).async {
-                if Hotd0gService.shared.hasCarrier {
-                    Hotd0gService.shared.loadCarrier()
-                    do {
-                        try Hotd0gService.shared.grantITunesControl()
-                        DispatchQueue.main.async {
-                            self.connectionStatus = "Connected"
-                            self.heartbeatReady = true
-                        }
-                        completion?(true)
-                    } catch {
-                        Logger.shared.log("[DeviceManager] hotd0g escape failed: \(error)")
-                        DispatchQueue.main.async {
-                            self.connectionStatus = "Escape failed"
-                        }
-                        completion?(false)
-                    }
-                } else {
+                Hotd0gService.shared.ensureCarrier()
+                do {
+                    try Hotd0gService.shared.grantITunesControl()
                     DispatchQueue.main.async {
-                        self.connectionStatus = "No carrier — go to Settings to set up Sandbox Escape"
+                        self.connectionStatus = "Connected"
+                        self.heartbeatReady = true
+                    }
+                    completion?(true)
+                } catch {
+                    Logger.shared.log("[DeviceManager] hotd0g escape failed: \(error)")
+                    DispatchQueue.main.async {
+                        self.connectionStatus = "Escape failed"
                     }
                     completion?(false)
                 }

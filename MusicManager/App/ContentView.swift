@@ -140,39 +140,9 @@ struct ContentView: View {
                 SplashView()
                     .transition(.opacity)
                     .zIndex(1)
-            }
-            
-            if !showSplash {
-                Group {
-                    if hasCompletedOnboarding {
-                        if isIOS26OrLater {
-                            ModernTabView(
-                                manager: manager,
-                                songs: $songs,
-                                ringtones: $ringtones,
-                                isInjecting: $isInjecting,
-                                status: $status,
-                                selectedTab: $selectedTab,
-                                showingLogViewer: $showingLogViewer
-                            )
-                        } else {
-                            LegacyTabBarView(
-                                manager: manager,
-                                songs: $songs,
-                                ringtones: $ringtones,
-                                isInjecting: $isInjecting,
-                                status: $status,
-                                selectedTab: $selectedTab,
-                                showingLogViewer: $showingLogViewer
-                            )
-                        }
-                    } else {
-                        OnboardingView(
-                            manager: manager,
-                            isComplete: $hasCompletedOnboarding
-                        )
-                    }
-                }
+            } else {
+                mainContentView
+                    .zIndex(0)
             }
 
             if !showSplash && hasCompletedOnboarding && !tutorialComplete {
@@ -207,6 +177,14 @@ struct ContentView: View {
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.98)))
                 .zIndex(3)
+            }
+
+            if !showSplash, let request = manager.musicKillConfirmation {
+                MusicKillConfirmationPrompt(request: request, onDismiss: {
+                    manager.musicKillConfirmation = nil
+                })
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .zIndex(4)
             }
         }
         .sheet(isPresented: $showingRPPairingUpgradePicker) {
@@ -284,11 +262,7 @@ struct ContentView: View {
             handleIncomingFile(url)
         }
         .onChange(of: scenePhase) { newPhase in
-            if newPhase == .active {
-                attemptAutoReconnectIfNeeded()
-            } else if newPhase == .background {
-                manager.stopHeartbeat()
-            }
+            handleScenePhaseChange(newPhase)
         }
         .onChange(of: songs.map(\.id)) { _ in
             DownloadViewModel.shared.updateInjectionQueue(songs)
@@ -314,6 +288,14 @@ struct ContentView: View {
         }
     }
 
+    private func handleScenePhaseChange(_ newPhase: ScenePhase) {
+        if newPhase == .active {
+            attemptAutoReconnectIfNeeded()
+        } else if newPhase == .background {
+            manager.stopHeartbeat()
+        }
+    }
+
     private func checkForAppUpdate() {
         Task {
             do {
@@ -324,6 +306,38 @@ struct ContentView: View {
             } catch {
                 Logger.shared.log("[Update] Version check failed: \(error.localizedDescription)")
             }
+        }
+    }
+
+    @ViewBuilder
+    private var mainContentView: some View {
+        if hasCompletedOnboarding {
+            if isIOS26OrLater {
+                ModernTabView(
+                    manager: manager,
+                    songs: $songs,
+                    ringtones: $ringtones,
+                    isInjecting: $isInjecting,
+                    status: $status,
+                    selectedTab: $selectedTab,
+                    showingLogViewer: $showingLogViewer
+                )
+            } else {
+                LegacyTabBarView(
+                    manager: manager,
+                    songs: $songs,
+                    ringtones: $ringtones,
+                    isInjecting: $isInjecting,
+                    status: $status,
+                    selectedTab: $selectedTab,
+                    showingLogViewer: $showingLogViewer
+                )
+            }
+        } else {
+            OnboardingView(
+                manager: manager,
+                isComplete: $hasCompletedOnboarding
+            )
         }
     }
 
@@ -624,6 +638,102 @@ private struct RPPairingUpgradePrompt: View {
             .frame(maxWidth: 360)
             .background(Color(.systemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 24))
+            .shadow(color: .black.opacity(0.18), radius: 28, x: 0, y: 16)
+            .padding(.horizontal, 24)
+        }
+    }
+}
+
+private struct MusicKillConfirmationPrompt: View {
+    let request: DeviceManager.MusicKillConfirmationRequest
+    let onDismiss: () -> Void
+    @State private var dontShowAgain = false
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+
+            VStack(spacing: 20) {
+                ZStack {
+                    Circle()
+                        .fill(Color.orange.opacity(0.14))
+                        .frame(width: 72, height: 72)
+
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundColor(.orange)
+                }
+
+                VStack(spacing: 8) {
+                    Text("Is Music Killed?")
+                        .font(.system(size: 24, weight: .bold))
+                        .multilineTextAlignment(.center)
+
+                    Text("Force-quit the Music app on this device before continuing. Writing the library while Music is still running can crash it.")
+                        .font(.body)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button {
+                    dontShowAgain.toggle()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: dontShowAgain ? "checkmark.square.fill" : "square")
+                            .font(.system(size: 18))
+                            .foregroundColor(dontShowAgain ? .accentColor : Color(.systemGray3))
+
+                        Text("Don't show this again")
+                            .font(.subheadline)
+                            .foregroundColor(.primary)
+
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+
+                VStack(spacing: 10) {
+                    Button {
+                        request.onAnswer(true, dontShowAgain)
+                        onDismiss()
+                    } label: {
+                        Text("Yes, Inject")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.accentColor)
+                            .foregroundColor(.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+
+                    Button {
+                        request.onAnswer(false, dontShowAgain)
+                        onDismiss()
+                    } label: {
+                        Text("No, Cancel")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color(.systemGray5))
+                            .foregroundColor(.primary)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 360)
+            .background(Color(.systemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 24))
+            .overlay(
+                RoundedRectangle(cornerRadius: 24)
+                    .stroke(Color(.separator), lineWidth: 1)
+            )
             .shadow(color: .black.opacity(0.18), radius: 28, x: 0, y: 16)
             .padding(.horizontal, 24)
         }

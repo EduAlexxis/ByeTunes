@@ -104,6 +104,11 @@ class DeviceManager: ObservableObject {
     }
 
     // MARK: - Nested Types
+    struct MusicKillConfirmationRequest: Identifiable {
+        let id = UUID()
+        let onAnswer: (_ proceed: Bool, _ dontShowAgain: Bool) -> Void
+    }
+
     struct DatabaseSnapshotInfo: Identifiable {
         var id: String { folderName }
         let folderName: String
@@ -199,6 +204,7 @@ class DeviceManager: ObservableObject {
     @Published var playlistDescriptions: [Int64: String] = [:]
     @Published var nativeSmartPlaylists: [NativeSmartPlaylist] = []
     @Published var connectionStatus: String = "Disconnected"
+    @Published var musicKillConfirmation: MusicKillConfirmationRequest?
     @Published var hasValidExpectedPairingFile: Bool = false
     var provider: IdeviceProviderHandle?
     var rpAdapter: AdapterHandle?

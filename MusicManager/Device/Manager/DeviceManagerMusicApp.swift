@@ -11,6 +11,73 @@ extension DeviceManager {
         return UserDefaults.standard.object(forKey: "killMusicBeforeInject") as? Bool ?? true
     }
 
+    /// Set from the "Don't show this again" option on the kill-confirmation popup.
+    /// Suppresses only the popup itself — quiesceMusicAppForSync() still runs every time.
+    var musicKillPopupSuppressed: Bool {
+        get { UserDefaults.standard.bool(forKey: "musicKillPopupSuppressed") }
+        set { UserDefaults.standard.set(newValue, forKey: "musicKillPopupSuppressed") }
+    }
+
+    /// Darwin notifications are posted system-wide to notifyd with no entitlement
+    /// required to post (only to register as a listener). notification_proxy over the
+    /// RPPairing tunnel exists only to let a REMOTE Mac post these; since hotd0g runs
+    /// as a process on the same device as Music.app, we can post them directly, no
+    /// tunnel/VPN needed. These are the real itunes-mobdev sync-lifecycle notifications
+    /// Music.app/mediaserverd listen for to release their MediaLibrary.sqlitedb locks
+    /// before a sync touches it, and to reload afterward.
+    private func postSyncLifecycleNotification(_ name: String) {
+        let status = notify_post(name)
+        if status != NOTIFY_STATUS_OK {
+            Logger.shared.log("[MusicKill] notify_post(\(name)) failed: \(status)")
+        }
+    }
+
+    func quiesceMusicAppForSync() {
+        postSyncLifecycleNotification("com.apple.itunes-mobdev.syncWillStart")
+        postSyncLifecycleNotification("com.apple.itunes-mobdev.syncLockRequest")
+        postSyncLifecycleNotification("com.apple.itunes-mobdev.syncDidStart")
+        Logger.shared.log("[MusicKill] Posted sync-lifecycle notifications locally (no tunnel)")
+    }
+
+    func announceSyncFinishedToMusicApp() {
+        postSyncLifecycleNotification("com.apple.itunes-mobdev.syncDidFinish")
+    }
+
+    /// Hotd0g's sandbox escape has no privileged channel to signal another app's
+    /// process, and programmatic kill over the RPPairing tunnel needs LocalDevVPN,
+    /// which hotd0g mode intentionally doesn't require, and iOS blocks kill() against
+    /// another app's PID at the sandbox/kernel level regardless of file access, so no
+    /// in-process trick substitutes for it. What we CAN do without the tunnel is tell
+    /// Music to release its database locks via quiesceMusicAppForSync() above, then
+    /// still ask the person to confirm Music is actually closed as a safety net before
+    /// touching the database. Blocks the calling (background) thread until they answer.
+    @discardableResult
+    func killMusicBeforeOperation() -> Bool {
+        guard killMusicBeforeInjectEnabled else { return true }
+
+        guard case .hotd0g = transportMode else {
+            return terminateMusicAppIfRunning()
+        }
+
+        quiesceMusicAppForSync()
+
+        guard !musicKillPopupSuppressed else { return true }
+
+        let semaphore = DispatchSemaphore(value: 0)
+        var proceed = false
+        DispatchQueue.main.async {
+            self.musicKillConfirmation = MusicKillConfirmationRequest { answer, dontShowAgain in
+                if dontShowAgain {
+                    self.musicKillPopupSuppressed = true
+                }
+                proceed = answer
+                semaphore.signal()
+            }
+        }
+        semaphore.wait()
+        return proceed
+    }
+
     func makeTemporaryProvider(label: String = "Music-Provider-Temp") -> IdeviceProviderHandle? {
         var addr = sockaddr_in()
         memset(&addr, 0, MemoryLayout<sockaddr_in>.size)

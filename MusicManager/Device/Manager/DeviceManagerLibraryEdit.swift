@@ -200,8 +200,10 @@ extension DeviceManager {
                 return
             }
 
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "edit_song") else {
                 completion(false, "Could not stage MediaLibrary.sqlitedb.")
@@ -333,14 +335,18 @@ extension DeviceManager {
                !artworkData.isEmpty,
                let relativePath = original.artworkRelativePath,
                !relativePath.isEmpty {
-                var afc: AfcClientHandle?
-                self.connectAfcClient(&afc)
-                if let afc {
-                    let remoteArtworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
-                    artworkUploadFailed = !self.replaceRemoteFileAtomically(artworkData, remotePath: remoteArtworkPath, afc: afc)
-                    afc_client_free(afc)
+                let remoteArtworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
+                if case .hotd0g = self.transportMode {
+                    artworkUploadFailed = (try? Hotd0gFileAccess().atomicallyReplaceFile(data: artworkData, at: remoteArtworkPath)) == nil
                 } else {
-                    artworkUploadFailed = true
+                    var afc: AfcClientHandle?
+                    self.connectAfcClient(&afc)
+                    if let afc {
+                        artworkUploadFailed = !self.replaceRemoteFileAtomically(artworkData, remotePath: remoteArtworkPath, afc: afc)
+                        afc_client_free(afc)
+                    } else {
+                        artworkUploadFailed = true
+                    }
                 }
             }
 
@@ -381,8 +387,10 @@ extension DeviceManager {
                 return
             }
 
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill \(killed ? "completed" : "skipped/failed") for replace_audio")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "replace_audio") else {
                 completion(false, "Could not stage MediaLibrary.sqlitedb.")
@@ -406,21 +414,16 @@ extension DeviceManager {
 
             let newRemoteFilename = SongMetadata.generateRemoteFilename(withExtension: newLocalURL.pathExtension)
 
-            var afc: AfcClientHandle?
-            self.connectAfcClient(&afc)
-            guard let afcHandle = afc else {
-                sqlite3_close(db)
-                completion(false, "Could not open device file transfer session.")
-                return
-            }
-
-            let uploaded = self.uploadFileToDevice(
+            let uploadSem = DispatchSemaphore(value: 0)
+            var uploaded = false
+            self.uploadFileToDevice(
                 localURL: newLocalURL,
-                remotePath: "\(context.musicDir)/\(newRemoteFilename)",
-                afc: afcHandle,
-                verify: true
-            )
-            afc_client_free(afcHandle)
+                remotePath: "\(context.musicDir)/\(newRemoteFilename)"
+            ) { ok in
+                uploaded = ok
+                uploadSem.signal()
+            }
+            uploadSem.waitForTransfer()
 
             guard uploaded else {
                 sqlite3_close(db)
@@ -495,8 +498,10 @@ extension DeviceManager {
                 return
             }
 
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "edit_album") else {
                 completion(false, "Could not stage MediaLibrary.sqlitedb.")
@@ -626,20 +631,31 @@ extension DeviceManager {
             var artworkUploadFailureCount = 0
             if let artworkData, !artworkData.isEmpty {
                 artworkUploadAttempted = true
-                var afc: AfcClientHandle?
-                self.connectAfcClient(&afc)
-                if let afc {
+                if case .hotd0g = self.transportMode {
+                    let hd = Hotd0gFileAccess()
                     for original in originals {
                         guard let relativePath = original.artworkRelativePath, !relativePath.isEmpty else { continue }
                         let remoteArtworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
-                        if !self.replaceRemoteFileAtomically(artworkData, remotePath: remoteArtworkPath, afc: afc) {
+                        if (try? hd.atomicallyReplaceFile(data: artworkData, at: remoteArtworkPath)) == nil {
                             artworkUploadFailureCount += 1
                         }
                     }
-                    afc_client_free(afc)
                 } else {
-                    Logger.shared.log("[DeviceManager] updateExportableSongsMetadata: could not open AFC session to upload artwork")
-                    artworkUploadFailureCount = originals.count
+                    var afc: AfcClientHandle?
+                    self.connectAfcClient(&afc)
+                    if let afc {
+                        for original in originals {
+                            guard let relativePath = original.artworkRelativePath, !relativePath.isEmpty else { continue }
+                            let remoteArtworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
+                            if !self.replaceRemoteFileAtomically(artworkData, remotePath: remoteArtworkPath, afc: afc) {
+                                artworkUploadFailureCount += 1
+                            }
+                        }
+                        afc_client_free(afc)
+                    } else {
+                        Logger.shared.log("[DeviceManager] updateExportableSongsMetadata: could not open AFC session to upload artwork")
+                        artworkUploadFailureCount = originals.count
+                    }
                 }
                 if artworkUploadFailureCount > 0 {
                     Logger.shared.log("[DeviceManager] updateExportableSongsMetadata: artwork upload failed for \(artworkUploadFailureCount) of \(originals.count) song(s)")

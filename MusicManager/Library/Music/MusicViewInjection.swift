@@ -80,7 +80,7 @@ extension MusicView {
                             }
                         }
 
-                        self.showToast(title: "Injection Complete", icon: "checkmark.circle.fill")
+                        self.showToast(title: self.injectionSuccessTitle(base: "Injection Complete"), icon: "checkmark.circle.fill")
                         withAnimation {
                             self.songs.removeAll()
                         }
@@ -175,7 +175,7 @@ extension MusicView {
                             }
                         }
 
-                        self.showToast(title: "Playlist Updated", icon: "checkmark.circle.fill")
+                        self.showToast(title: self.injectionSuccessTitle(base: "Playlist Updated"), icon: "checkmark.circle.fill")
                         withAnimation {
                             self.songs.removeAll()
                         }

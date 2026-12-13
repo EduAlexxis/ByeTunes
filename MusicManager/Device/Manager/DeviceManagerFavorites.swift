@@ -19,8 +19,10 @@ extension DeviceManager {
             }
 
             progress("Preparing favorites playlist...")
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill for favorites playlist \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(.failed("Cancelled: Music was not confirmed killed."))
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "favorites_playlist") else {
                 completion(.failed("Could not stage MediaLibrary.sqlitedb."))
@@ -93,8 +95,10 @@ extension DeviceManager {
             }
 
             progress("Preparing favorites fix...")
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill for favorites fix \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "favorites_fix") else {
                 completion(false, "Could not stage MediaLibrary.sqlitedb.")
@@ -158,8 +162,10 @@ extension DeviceManager {
             }
 
             progress("Preparing to delete favorites playlist...")
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill for favorites deletion \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "favorites_delete") else {
                 completion(false, "Could not stage MediaLibrary.sqlitedb.")
@@ -223,8 +229,10 @@ extension DeviceManager {
             }
 
             progress("Preparing to enable favoriting...")
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill for enabling favoriting \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "favoriting_enable") else {
                 completion(false, "Could not stage MediaLibrary.sqlitedb.")
@@ -288,8 +296,10 @@ extension DeviceManager {
             }
 
             progress("Preparing to remove ghost songs...")
-            let killed = self.terminateMusicAppIfRunning()
-            Logger.shared.log("[SyncLifecycle] Music pre-kill for ghost song removal \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
+            }
 
             guard let context = self.stageCurrentMediaLibraryForMutation(label: "ghost_songs_remove") else {
                 completion(false, "Could not stage MediaLibrary.sqlitedb.")

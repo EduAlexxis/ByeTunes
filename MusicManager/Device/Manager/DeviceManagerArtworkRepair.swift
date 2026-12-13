@@ -71,9 +71,9 @@ extension DeviceManager {
 
     func runIOS26ArtworkRepair(token: UUID, progress: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            if self.killMusicBeforeInjectEnabled {
-                let killed = self.terminateMusicAppIfRunning()
-                Logger.shared.log("[ArtworkRepair] Music pre-kill \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
             }
 
             progress("Downloading MediaLibrary...")
@@ -212,9 +212,9 @@ extension DeviceManager {
 
     func runExperimentalAlbumArtworkPointerRepair(token: UUID, progress: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            if self.killMusicBeforeInjectEnabled {
-                let killed = self.terminateMusicAppIfRunning()
-                Logger.shared.log("[AlbumArtworkRepair] Music pre-kill \(killed ? "completed" : "skipped/failed")")
+            guard self.killMusicBeforeOperation() else {
+                completion(false, "Cancelled: Music was not confirmed killed.")
+                return
             }
 
             progress("Downloading MediaLibrary...")
@@ -390,11 +390,15 @@ extension DeviceManager {
             }
 
             var afc: AfcClientHandle?
-            self.connectAfcClient(&afc)
-            guard let afc else {
-                try? FileManager.default.removeItem(at: tempDir)
-                completion(false, "AFC unavailable for database swap.")
-                return
+            if case .hotd0g = self.transportMode {
+                // replaceRemoteMediaLibrary handles hotd0g internally and doesn't need an AFC handle
+            } else {
+                self.connectAfcClient(&afc)
+                guard afc != nil else {
+                    try? FileManager.default.removeItem(at: tempDir)
+                    completion(false, "AFC unavailable for database swap.")
+                    return
+                }
             }
 
             if !self.replaceRemoteMediaLibrary(
@@ -405,13 +409,13 @@ extension DeviceManager {
                 afc: afc,
                 logContext: "[AlbumArtworkRepair]"
             ) {
-                afc_client_free(afc)
+                if let afc { afc_client_free(afc) }
                 try? FileManager.default.removeItem(at: tempDir)
                 completion(false, "Could not swap the repaired database.")
                 return
             }
 
-            afc_client_free(afc)
+            if let afc { afc_client_free(afc) }
             try? FileManager.default.removeItem(at: tempDir)
 
             self.sendSyncFinishedNotification()
@@ -470,11 +474,15 @@ extension DeviceManager {
             }
 
             var afc: AfcClientHandle?
-            self.connectAfcClient(&afc)
-            guard let afc else {
-                try? FileManager.default.removeItem(at: tempDir)
-                completion(false, "AFC unavailable for database swap.")
-                return
+            if case .hotd0g = self.transportMode {
+                // replaceRemoteMediaLibrary handles hotd0g internally and doesn't need an AFC handle
+            } else {
+                self.connectAfcClient(&afc)
+                guard afc != nil else {
+                    try? FileManager.default.removeItem(at: tempDir)
+                    completion(false, "AFC unavailable for database swap.")
+                    return
+                }
             }
 
             if !self.replaceRemoteMediaLibrary(
@@ -485,13 +493,13 @@ extension DeviceManager {
                 afc: afc,
                 logContext: "[ArtworkRepair]"
             ) {
-                afc_client_free(afc)
+                if let afc { afc_client_free(afc) }
                 try? FileManager.default.removeItem(at: tempDir)
                 completion(false, "Could not swap the repaired database.")
                 return
             }
 
-            afc_client_free(afc)
+            if let afc { afc_client_free(afc) }
             try? FileManager.default.removeItem(at: tempDir)
 
             self.sendSyncFinishedNotification()
@@ -872,6 +880,31 @@ extension DeviceManager {
             .sorted { $0.relativePath < $1.relativePath }
 
         guard !uploads.isEmpty else { return 0 }
+
+        if case .hotd0g = transportMode {
+            let hd = Hotd0gFileAccess()
+            try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
+
+            var uploadedCount = 0
+            for (index, repair) in uploads.enumerated() {
+                guard let artworkData = repair.artworkData else { continue }
+
+                progress("Uploading refreshed artwork \(index + 1)/\(uploads.count)...")
+                let folderName = (repair.relativePath as NSString).deletingLastPathComponent
+                let artworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(repair.relativePath)"
+
+                if !folderName.isEmpty && folderName != "." {
+                    try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)")
+                }
+
+                if (try? hd.writeFile(data: artworkData, to: artworkPath)) != nil {
+                    uploadedCount += 1
+                } else {
+                    Logger.shared.log("[AlbumArtworkRepair] hotd0g artwork upload failed for \(repair.relativePath)")
+                }
+            }
+            return uploadedCount
+        }
 
         var afc: AfcClientHandle?
         connectAfcClient(&afc)
