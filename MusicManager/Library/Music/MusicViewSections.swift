@@ -78,7 +78,7 @@ extension MusicView {
     }
 
     var canStartInjection: Bool {
-        manager.heartbeatReady || NetworkLinks.current().mobileDataOnly
+        true
     }
 
     var playlistButton: some View {
@@ -90,7 +90,6 @@ extension MusicView {
                                 guard connected else {
                                     self.isFetchingPlaylists = false
                                     self.showToast(title: "Connection Failed", icon: "exclamationmark.triangle.fill")
-                                    MobileDataMode.shared.actionFinished()
                                     return
                                 }
                                 self.manager.fetchPlaylists { playlists in

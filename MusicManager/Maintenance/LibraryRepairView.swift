@@ -358,7 +358,7 @@ struct LibraryRepairView: View {
                             Button {
                                 showInfo(
                                     "Add Favoriting Capabilities",
-                                    "Prepares every song in your library so it can be favorited later in the Music app, without coming back to ByeTunes. Songs added with ByeTunes already have this. Use it for songs added earlier. This can take a while on a large library."
+                                    "Prepares every song in your library so it can be favorited later in the Music app, without coming back to ByeTunes. Songs added with ByeTunes already have this. Use it for songs added earlier."
                                 )
                             } label: {
                                 infoButton
@@ -500,7 +500,7 @@ struct LibraryRepairView: View {
                                             Text(isRebuildingAlbumArtwork ? "Running Advanced Artwork & Metadata Fix..." : "Advanced Artwork & Metadata Fix")
                                                 .font(.body)
                                                 .foregroundColor(.primary)
-                                            Text("Deeper repair, can take a while. Internet required.")
+                                            Text("Deeper repair. Internet required.")
                                                 .font(.caption)
                                                 .foregroundColor(.secondary)
                                         }
@@ -514,7 +514,7 @@ struct LibraryRepairView: View {
                                 Button {
                                     showInfo(
                                         "Advanced Artwork & Metadata Fix",
-                                        "An experimental, deeper repair pass for songs still missing artwork or metadata after the regular Fix Artwork pass. Rebuilds album artwork pointers directly using an internet connection. Can take a while for large libraries."
+                                        "An experimental, deeper repair pass for songs still missing artwork or metadata after the regular Fix Artwork pass. Rebuilds album artwork pointers directly using an internet connection."
                                     )
                                 } label: {
                                     infoButton
@@ -596,7 +596,7 @@ struct LibraryRepairView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This prepares every song in your library so it can be favorited in Music. It may take a long time with a large library, so keep ByeTunes open and your device connected.")
+            Text("This prepares every song in your library so it can be favorited in Music. Keep ByeTunes open and your device connected.")
         }
         .alert("Replace Favorites Playlist?", isPresented: $showingReplaceFavoritesAlert) {
             Button("Replace", role: .destructive) {
@@ -641,11 +641,6 @@ struct LibraryRepairView: View {
                     Text(isRemovingGhosts ? "Remove Ghost Songs" : isEnablingFavoriting ? "Add Favoriting Capabilities" : isDeletingFavorites ? "Delete Favorites Playlist" : isFixingFavorites ? "Fix Missing Favorites" : isCreatingFavorites ? "Create Favorites Playlist" : (isRunningRepairDoctor ? "Clean & Repair Library" : (isFixingAlphabeticalOrder ? "Fix Alphabetical Order" : (isExperimentalArtworkRefreshActive ? "Refreshing Metadata & Artwork" : "Fixing Artwork"))))
                         .font(.headline)
                         .foregroundColor(.primary)
-
-                    Text("Hang tight, this could take some time.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
                 }
 
                 VStack(spacing: 10) {

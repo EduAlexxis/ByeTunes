@@ -10,7 +10,8 @@ struct AppUpdateInfo: Identifiable, Equatable {
 }
 
 enum AppUpdateChecker {
-    static let currentVersion = "3.0"
+    static let currentVersion = AppEdition.version
+    static let repository: String? = nil
 
     private struct GitHubRelease: Decodable {
         let tagName: String
@@ -37,7 +38,7 @@ enum AppUpdateChecker {
     }
 
     static func checkForUpdate() async throws -> AppUpdateInfo? {
-        let url = URL(string: "https://api.github.com/repos/EduAlexxis/ByeTunes/releases/latest")!
+        guard let repository, let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest") else { return nil }
         var request = URLRequest(url: url)
         request.setValue("ByeTunes/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -109,8 +110,6 @@ struct ContentView: View {
     @AppStorage("tutorialComplete") private var tutorialComplete = false
     @State private var showSplash = true
     @State private var showingLogViewer = false
-    @State private var showingRPPairingUpgradePicker = false
-    @State private var rpPairingUpgradeError: String?
     @State private var availableUpdate: AppUpdateInfo?
     @State private var dismissedUpdateVersion: String?
 
@@ -155,17 +154,6 @@ struct ContentView: View {
                 .zIndex(1)
             }
 
-            if !showSplash && manager.shouldPromptForRPPairingUpgrade {
-                RPPairingUpgradePrompt(
-                    errorMessage: rpPairingUpgradeError,
-                    importAction: {
-                        showingRPPairingUpgradePicker = true
-                    }
-                )
-                .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                .zIndex(2)
-            }
-
             if !showSplash,
                let availableUpdate,
                dismissedUpdateVersion != availableUpdate.version {
@@ -186,10 +174,13 @@ struct ContentView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
                     .zIndex(4)
             }
-        }
-        .sheet(isPresented: $showingRPPairingUpgradePicker) {
-            DocumentPicker(types: [.data, .xml, .propertyList, .item]) { url in
-                handleRPPairingUpgradeImport(url: url)
+
+            if !showSplash, let message = manager.entitlementAlertMessage {
+                MissingEntitlementPrompt(message: message, onDismiss: {
+                    manager.entitlementAlertMessage = nil
+                })
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+                    .zIndex(5)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ClearSongQueue"))) { _ in
@@ -204,9 +195,6 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ShowLogViewer"))) { _ in
             showingLogViewer = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("ResetOnboardingFlow"))) { _ in
-            hasCompletedOnboarding = false
-        }
         .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name("AddSongToQueue"))) { notification in
             if let song = notification.object as? SongMetadata {
                 withAnimation {
@@ -216,7 +204,6 @@ struct ContentView: View {
             }
         }
         .onAppear {
-            manager.prepareManualPairingFolder()
             cleanupLegacyImportedAudioFiles()
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
@@ -224,18 +211,8 @@ struct ContentView: View {
                     showSplash = false
                 }
             }
-            if case .hotd0g = manager.transportMode {
-                // hotd0g needs no user setup — skip onboarding entirely and
-                // activate in the background, silently, on every launch.
-                hasCompletedOnboarding = true
-                manager.connectForUserAction { _ in }
-            } else {
-                manager.refreshExpectedPairingFileState()
-                hasCompletedOnboarding = manager.hasValidExpectedPairingFile
-                if manager.hasValidExpectedPairingFile {
-                    manager.startHeartbeat()
-                }
-            }
+            hasCompletedOnboarding = true
+            manager.connectForUserAction { _ in }
 
             restorePersistedSongQueueIfNeeded()
             DownloadViewModel.shared.updateInjectionQueue(songs)
@@ -318,32 +295,25 @@ struct ContentView: View {
 
     @ViewBuilder
     private var mainContentView: some View {
-        if hasCompletedOnboarding {
-            if isIOS26OrLater {
-                ModernTabView(
-                    manager: manager,
-                    songs: $songs,
-                    ringtones: $ringtones,
-                    isInjecting: $isInjecting,
-                    status: $status,
-                    selectedTab: $selectedTab,
-                    showingLogViewer: $showingLogViewer
-                )
-            } else {
-                LegacyTabBarView(
-                    manager: manager,
-                    songs: $songs,
-                    ringtones: $ringtones,
-                    isInjecting: $isInjecting,
-                    status: $status,
-                    selectedTab: $selectedTab,
-                    showingLogViewer: $showingLogViewer
-                )
-            }
-        } else {
-            OnboardingView(
+        if isIOS26OrLater {
+            ModernTabView(
                 manager: manager,
-                isComplete: $hasCompletedOnboarding
+                songs: $songs,
+                ringtones: $ringtones,
+                isInjecting: $isInjecting,
+                status: $status,
+                selectedTab: $selectedTab,
+                showingLogViewer: $showingLogViewer
+            )
+        } else {
+            LegacyTabBarView(
+                manager: manager,
+                songs: $songs,
+                ringtones: $ringtones,
+                isInjecting: $isInjecting,
+                status: $status,
+                selectedTab: $selectedTab,
+                showingLogViewer: $showingLogViewer
             )
         }
     }
@@ -351,31 +321,8 @@ struct ContentView: View {
     private func attemptAutoReconnectIfNeeded() {
         guard scenePhase == .active, !showSplash, hasCompletedOnboarding else { return }
 
-        if case .hotd0g = manager.transportMode {
-            guard !manager.heartbeatReady, manager.connectionStatus != "Connecting..." else { return }
-            manager.startHeartbeat(forceReconnect: true)
-            return
-        }
-
-        manager.refreshExpectedPairingFileState()
-        guard manager.hasValidExpectedPairingFile,
-              !manager.heartbeatReady,
-              manager.connectionStatus != "Connecting..." else { return }
-
-        manager.startHeartbeat()
-    }
-
-    private func handleRPPairingUpgradeImport(url: URL?) {
-        guard let url else { return }
-
-        do {
-            try manager.importPairingFile(from: url)
-            rpPairingUpgradeError = nil
-            hasCompletedOnboarding = true
-            manager.startHeartbeat()
-        } catch {
-            rpPairingUpgradeError = error.localizedDescription
-        }
+        guard !manager.heartbeatReady, manager.connectionStatus != "Connecting..." else { return }
+        manager.startHeartbeat(forceReconnect: true)
     }
 
     private func cleanupLegacyImportedAudioFiles() {
@@ -584,9 +531,9 @@ struct ContentView: View {
 }
 
 
-private struct RPPairingUpgradePrompt: View {
-    let errorMessage: String?
-    let importAction: () -> Void
+private struct MissingEntitlementPrompt: View {
+    let message: String
+    let onDismiss: () -> Void
 
     var body: some View {
         ZStack {
@@ -596,62 +543,47 @@ private struct RPPairingUpgradePrompt: View {
             VStack(spacing: 20) {
                 ZStack {
                     Circle()
-                        .fill(Color.accentColor.opacity(0.12))
+                        .fill(Color.red.opacity(0.14))
                         .frame(width: 72, height: 72)
 
-                    Image(systemName: "lock.shield.fill")
-                        .font(.system(size: 32, weight: .semibold))
-                        .foregroundColor(.accentColor)
+                    Image(systemName: "lock.trianglebadge.exclamationmark.fill")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundColor(.red)
                 }
 
                 VStack(spacing: 8) {
-                    Text("RP Pairing File Required")
+                    Text("Sandbox Escape Blocked")
                         .font(.system(size: 24, weight: .bold))
                         .multilineTextAlignment(.center)
 
-                    Text("iOS 26.4 or newer needs an RP Pairing File before ByeTunes can connect. Import the new file to continue.")
+                    Text(message)
                         .font(.body)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundColor(.red)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
+                Button {
+                    onDismiss()
+                } label: {
+                    Text("OK")
+                        .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
-                        .background(Color.red.opacity(0.08))
+                        .padding(.vertical, 14)
+                        .background(Color.accentColor)
+                        .foregroundColor(.white)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-
-                Button(action: importAction) {
-                    HStack {
-                        Image(systemName: "arrow.up.doc.fill")
-                        Text("Import RP Pairing File")
-                    }
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 15)
-                    .background(Color.accentColor)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-
-                Text("This message will stay here until the RP Pairing File is imported.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
             }
             .padding(24)
             .frame(maxWidth: 360)
             .background(Color(.systemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 24))
-            .shadow(color: .black.opacity(0.18), radius: 28, x: 0, y: 16)
+            .overlay(
+                RoundedRectangle(cornerRadius: 24)
+                    .stroke(Color(.separator), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.2), radius: 30, y: 10)
             .padding(.horizontal, 24)
         }
     }

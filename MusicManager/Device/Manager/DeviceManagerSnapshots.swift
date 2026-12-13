@@ -112,26 +112,24 @@ extension DeviceManager {
                 let artworkRoot = folder.appendingPathComponent(self.snapshotArtworkDirectory, isDirectory: true)
                 var artworkSaved = 0
                 if !artworkPaths.isEmpty {
-                    FileManager.default.createDirectoryLogged(at: artworkRoot)
-                    for (index, relativePath) in artworkPaths.enumerated() {
-                        progress?("Backing up artwork \(index + 1)/\(artworkPaths.count)...", 0.58 + (Double(index + 1) / Double(artworkPaths.count) * 0.34))
-                        let localURL = artworkRoot.appendingPathComponent(relativePath)
-                        let localDir = localURL.deletingLastPathComponent()
-                        FileManager.default.createDirectoryLogged(at: localDir)
-                        
-                        let remotePath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
-                        let sem = DispatchSemaphore(value: 0)
-                        var downloaded = false
-                        self.downloadFileFromDevice(remotePath: remotePath, localURL: localURL) { ok in
-                            downloaded = ok
-                            sem.signal()
-                        }
-                        sem.waitForTransfer()
-                        
-                        if downloaded {
-                            artworkSaved += 1
-                        } else {
-                            try? FileManager.default.removeItem(at: localURL)
+                    let fm = FileManager.default
+                    progress?("Copying artwork...", 0.6)
+                    let deviceOriginals = resolveITunesControlPath("/iTunes_Control/iTunes/Artwork/Originals")
+                    try? fm.removeItem(at: artworkRoot)
+                    do {
+                        try fm.copyItem(atPath: deviceOriginals, toPath: artworkRoot.path)
+                        artworkSaved = self.countFilesInTree(artworkRoot)
+                    } catch {
+                        Logger.shared.log("[Backup] Bulk artwork copy failed (\(error.localizedDescription)), copying referenced files")
+                        try? fm.removeItem(at: artworkRoot)
+                        fm.createDirectoryLogged(at: artworkRoot)
+                        for (index, relativePath) in artworkPaths.enumerated() {
+                            progress?("Backing up artwork \(index + 1)/\(artworkPaths.count)...", 0.58 + (Double(index + 1) / Double(artworkPaths.count) * 0.34))
+                            let localURL = artworkRoot.appendingPathComponent(relativePath)
+                            fm.createDirectoryLogged(at: localURL.deletingLastPathComponent())
+                            if (try? fm.copyItem(atPath: "\(deviceOriginals)/\(relativePath)", toPath: localURL.path)) != nil {
+                                artworkSaved += 1
+                            }
                         }
                     }
                 }

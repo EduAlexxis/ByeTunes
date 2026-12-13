@@ -129,7 +129,7 @@ extension SettingsView {
                             .frame(width: 28)
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Version")
+                            Text(AppEdition.fullName)
                                 .font(.body)
                                 .foregroundColor(.primary)
 
@@ -143,7 +143,7 @@ extension SettingsView {
                         if isCheckingForUpdate || updateDownloader.isDownloading {
                             ProgressView()
                         } else {
-                            Text(settingsUpdate.map { "Update \($0.version)" } ?? AppUpdateChecker.currentVersion)
+                            Text(settingsUpdate.map { "Update \($0.version)" } ?? AppEdition.displayVersion)
                                 .font(.subheadline)
                                 .foregroundColor(settingsUpdate == nil ? .secondary : .accentColor)
                         }
@@ -211,71 +211,31 @@ extension SettingsView {
                 .tracking(0.5)
 
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 18))
-                        .foregroundColor(.blue)
-                        .frame(width: 28)
+                settingsLink(.credits) {
+                    HStack {
+                        Image(systemName: "person.2.fill")
+                            .font(.body)
+                            .foregroundColor(.primary)
+                            .frame(width: 28)
 
-                    Link("EduAlexxis", destination: URL(string: "https://github.com/EduAlexxis")!)
-                        .font(.body.weight(.medium))
-                        .foregroundColor(.primary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Credits")
+                                .font(.body)
+                                .foregroundColor(.primary)
+                            Text("The people behind \(AppEdition.fullName)")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
 
-                    Spacer()
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundColor(Color(.systemGray3))
+                    }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
                 }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 16)
-
-                Divider().padding(.leading, 56)
-
-                HStack(spacing: 12) {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 18))
-                        .foregroundColor(.indigo)
-                        .frame(width: 28)
-
-                    Link("stossy11", destination: URL(string: "https://github.com/stossy11")!)
-                        .font(.body.weight(.medium))
-                        .foregroundColor(.primary)
-
-                    Spacer()
-                }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 16)
-
-                Divider().padding(.leading, 56)
-
-                HStack(spacing: 12) {
-                    Image(systemName: "paintbrush.fill")
-                        .font(.system(size: 18))
-                        .foregroundColor(.orange)
-                        .frame(width: 28)
-
-                    Text("u/Zephyrax_g14")
-                        .font(.body.weight(.medium))
-                        .foregroundColor(.primary)
-
-                    Spacer()
-                }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 16)
-
-                Divider().padding(.leading, 56)
-
-                HStack(spacing: 12) {
-                    Image(systemName: "hammer.fill")
-                        .font(.system(size: 18))
-                        .foregroundColor(.gray)
-                        .frame(width: 28)
-
-                    Link("jkcoxson", destination: URL(string: "https://github.com/jkcoxson/idevice")!)
-                        .font(.body.weight(.medium))
-                        .foregroundColor(.primary)
-
-                    Spacer()
-                }
-                .padding(.vertical, 14)
-                .padding(.horizontal, 16)
             }
             .background(Color(.systemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))

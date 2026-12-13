@@ -158,38 +158,17 @@ extension DeviceManager {
         }
 
         if !pendingCoverUploads.isEmpty {
-            if case .hotd0g = self.transportMode {
-                let hd = Hotd0gFileAccess()
-                try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
-                var uploadFailed = false
-                for upload in pendingCoverUploads {
-                    if (try? hd.writeFile(data: upload.imageData, to: upload.remotePath)) == nil {
-                        uploadFailed = true
-                    }
+            let hd = Hotd0gFileAccess()
+            try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
+            var uploadFailed = false
+            for upload in pendingCoverUploads {
+                if (try? hd.writeFile(data: upload.imageData, to: upload.remotePath)) == nil {
+                    uploadFailed = true
                 }
-                if uploadFailed {
-                    completion(false, "Failed to upload cover artwork.")
-                    return
-                }
-            } else {
-                var afc: AfcClientHandle?
-                self.connectAfcClient(&afc)
-                guard let afc else {
-                    completion(false, "Could not open AFC session to upload cover artwork.")
-                    return
-                }
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afc)
-                var uploadFailed = false
-                for upload in pendingCoverUploads {
-                    if !self.uploadDataToDevice(upload.imageData, remotePath: upload.remotePath, afc: afc, verify: false) {
-                        uploadFailed = true
-                    }
-                }
-                afc_client_free(afc)
-                if uploadFailed {
-                    completion(false, "Failed to upload cover artwork.")
-                    return
-                }
+            }
+            if uploadFailed {
+                completion(false, "Failed to upload cover artwork.")
+                return
             }
         }
 

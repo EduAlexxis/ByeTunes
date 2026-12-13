@@ -10,13 +10,13 @@ extension DeviceManager {
     func runDatabaseRepairDoctor(progress: @escaping (String, Double?) -> Void, completion: @escaping (Bool, String) -> Void) {
         let token = beginRepairOperation()
         progress("Connecting to device...", 0.05)
-        startHeartbeat(forceReconnect: !shouldKeepTunnel, userInitiated: true) { success in
+        startHeartbeat(forceReconnect: true, userInitiated: true) { success in
             if self.isRepairOperationCancelled(token) {
                 completion(false, "Repair cancelled.")
                 return
             }
             guard success else {
-                completion(false, "Connection failed. Please check pairing file.")
+                completion(false, "Connection failed. Please try again.")
                 return
             }
 
@@ -109,28 +109,15 @@ extension DeviceManager {
         }
     }
     
-    private func directoryNames(_ path: String, afc: AfcClientHandle?) -> [String]? {
-        if case .hotd0g = transportMode {
-            let hd = Hotd0gFileAccess()
-            let status = hd.status(at: path)
-            guard status.exists else { return [] }
-            guard let entries = try? hd.listDirectory(at: path) else {
-                Logger.shared.log("[Doctor] Could not list \(path) (hotd0g)")
-                return nil
-            }
-            return entries
+    private func directoryNames(_ path: String) -> [String]? {
+        let hd = Hotd0gFileAccess()
+        let status = hd.status(at: path)
+        guard status.exists else { return [] }
+        guard let entries = try? hd.listDirectory(at: path) else {
+            Logger.shared.log("[Doctor] Could not list \(path)")
+            return nil
         }
-        var entries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
-        var count = 0
-        if let error = afc_list_directory(afc, path, &entries, &count) {
-            let message = error.pointee.message.map { String(cString: $0) } ?? "No message"
-            idevice_error_free(error)
-            Logger.shared.log("[Doctor] Could not list \(path): \(message)")
-            return message.contains("ObjectNotFound") ? [] : nil
-        }
-        guard let entries else { return [] }
-        defer { free(entries) }
-        return (0..<count).compactMap { entries[$0].map { String(cString: $0) } }.filter { $0 != "." && $0 != ".." }
+        return entries
     }
 
     func executeDatabaseRepairDoctor(operationToken: UUID, progress: @escaping (String, Double?) -> Void, completion: @escaping (Bool, String) -> Void) {
@@ -250,25 +237,9 @@ extension DeviceManager {
         }
 
         progress("Scanning device folders...", 0.5)
-        var afc: AfcClientHandle?
-        if case .hotd0g = self.transportMode {
-            // directoryNames/removal below use Hotd0gFileAccess directly; no AFC handle needed.
-        } else {
-            self.connectAfcClient(&afc)
-            guard afc != nil else {
-                completion(false, "Failed to establish AFC filesystem session.")
-                return
-            }
-        }
-        defer {
-            if let a = afc {
-                afc_client_free(a)
-            }
-        }
-        
         let unreadableFolder = "Could not read the music folders on the device. Nothing was changed."
         var deviceAudioFiles: [String: String] = [:]
-        guard let musicFolders = directoryNames("/iTunes_Control/Music", afc: afc) else {
+        guard let musicFolders = directoryNames("/iTunes_Control/Music") else {
             completion(false, unreadableFolder)
             return
         }
@@ -279,7 +250,7 @@ extension DeviceManager {
         }
         
         for folder in subfolders {
-            guard let files = directoryNames(folder, afc: afc) else {
+            guard let files = directoryNames(folder) else {
                 completion(false, unreadableFolder)
                 return
             }
@@ -290,13 +261,13 @@ extension DeviceManager {
         
         var deviceArtworkFiles: [String: String] = [:]
         let artworkRoot = "/iTunes_Control/iTunes/Artwork/Originals"
-        guard let artworkFolders = directoryNames(artworkRoot, afc: afc) else {
+        guard let artworkFolders = directoryNames(artworkRoot) else {
             completion(false, unreadableFolder)
             return
         }
         
         for sub in artworkFolders where sub.count == 2 {
-            guard let files = directoryNames("\(artworkRoot)/\(sub)", afc: afc) else {
+            guard let files = directoryNames("\(artworkRoot)/\(sub)") else {
                 completion(false, unreadableFolder)
                 return
             }
@@ -343,25 +314,12 @@ extension DeviceManager {
         progress("Cleaning orphaned storage...", 0.75)
         var deletedOrphanAudio = 0
         var deletedOrphanArtwork = 0
-        if case .hotd0g = self.transportMode {
-            let hd = Hotd0gFileAccess()
-            for path in orphanedAudioPaths {
-                if (try? hd.removeItem(at: path)) != nil { deletedOrphanAudio += 1 }
-            }
-            for path in orphanedArtworkPaths {
-                if (try? hd.removeItem(at: path)) != nil { deletedOrphanArtwork += 1 }
-            }
-        } else {
-            for path in orphanedAudioPaths {
-                let err = afc_remove_path(afc, path)
-                if err == nil { deletedOrphanAudio += 1 }
-                else { idevice_error_free(err) }
-            }
-            for path in orphanedArtworkPaths {
-                let err = afc_remove_path(afc, path)
-                if err == nil { deletedOrphanArtwork += 1 }
-                else { idevice_error_free(err) }
-            }
+        let hd = Hotd0gFileAccess()
+        for path in orphanedAudioPaths {
+            if (try? hd.removeItem(at: path)) != nil { deletedOrphanAudio += 1 }
+        }
+        for path in orphanedArtworkPaths {
+            if (try? hd.removeItem(at: path)) != nil { deletedOrphanArtwork += 1 }
         }
         
         progress("Cleaning database records...", 0.85)
@@ -437,40 +395,20 @@ extension DeviceManager {
             return
         }
 
-        if case .hotd0g = self.transportMode {
-            guard let localData = try? Data(contentsOf: localTempURL),
-                  (try? Hotd0gFileAccess().writeFile(data: localData, to: tempDBPath)) != nil else {
-                completion(false, "Failed to upload staged database.")
-                return
-            }
-            guard self.replaceRemoteMediaLibrary(
-                tempDBPath: tempDBPath,
-                finalDBPath: finalDBPath,
-                shmPath: shmPath,
-                walPath: walPath,
-                logContext: "[Doctor]"
-            ) else {
-                completion(false, "Failed to swap database on device.")
-                return
-            }
-        } else {
-            let dbUploadSuccess = self.uploadFileToDeviceWithReconnect(localURL: localTempURL, remotePath: tempDBPath, afc: &afc)
-            guard dbUploadSuccess else {
-                completion(false, "Failed to upload staged database.")
-                return
-            }
-
-            guard let finalAfc = afc, self.replaceRemoteMediaLibrary(
-                tempDBPath: tempDBPath,
-                finalDBPath: finalDBPath,
-                shmPath: shmPath,
-                walPath: walPath,
-                afc: finalAfc,
-                logContext: "[Doctor]"
-            ) else {
-                completion(false, "Failed to swap database on device.")
-                return
-            }
+        guard let localData = try? Data(contentsOf: localTempURL),
+              (try? Hotd0gFileAccess().writeFile(data: localData, to: tempDBPath)) != nil else {
+            completion(false, "Failed to upload staged database.")
+            return
+        }
+        guard self.replaceRemoteMediaLibrary(
+            tempDBPath: tempDBPath,
+            finalDBPath: finalDBPath,
+            shmPath: shmPath,
+            walPath: walPath,
+            logContext: "[Doctor]"
+        ) else {
+            completion(false, "Failed to swap database on device.")
+            return
         }
 
         progress("Swapping databases...", 0.95)

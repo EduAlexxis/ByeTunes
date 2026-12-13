@@ -13,13 +13,6 @@ extension DeviceManager {
             return
         }
 
-        if case .afc = transportMode {
-            guard hasValidExpectedPairingFile else {
-                completion(false, "Import your RP Pairing File first.")
-                return
-            }
-        }
-
         let token = beginRepairOperation()
         let startRepair = {
             self.runIOS26ArtworkRepair(token: token, progress: progress, completion: completion)
@@ -43,13 +36,6 @@ extension DeviceManager {
     }
 
     func repairExperimentalAlbumArtworkPointers(progress: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
-        if case .afc = transportMode {
-            guard hasValidExpectedPairingFile else {
-                completion(false, "Import your RP Pairing File first.")
-                return
-            }
-        }
-
         let token = beginRepairOperation()
 
         let startRepair = {
@@ -393,33 +379,18 @@ extension DeviceManager {
                 return
             }
 
-            var afc: AfcClientHandle?
-            if case .hotd0g = self.transportMode {
-                // replaceRemoteMediaLibrary handles hotd0g internally and doesn't need an AFC handle
-            } else {
-                self.connectAfcClient(&afc)
-                guard afc != nil else {
-                    try? FileManager.default.removeItem(at: tempDir)
-                    completion(false, "AFC unavailable for database swap.")
-                    return
-                }
-            }
-
             if !self.replaceRemoteMediaLibrary(
                 tempDBPath: tempDBPath,
                 finalDBPath: finalDBPath,
                 shmPath: shmPath,
                 walPath: walPath,
-                afc: afc,
                 logContext: "[AlbumArtworkRepair]"
             ) {
-                if let afc { afc_client_free(afc) }
                 try? FileManager.default.removeItem(at: tempDir)
                 completion(false, "Could not swap the repaired database.")
                 return
             }
 
-            if let afc { afc_client_free(afc) }
             try? FileManager.default.removeItem(at: tempDir)
 
             self.sendSyncFinishedNotification()
@@ -477,33 +448,18 @@ extension DeviceManager {
                 return
             }
 
-            var afc: AfcClientHandle?
-            if case .hotd0g = self.transportMode {
-                // replaceRemoteMediaLibrary handles hotd0g internally and doesn't need an AFC handle
-            } else {
-                self.connectAfcClient(&afc)
-                guard afc != nil else {
-                    try? FileManager.default.removeItem(at: tempDir)
-                    completion(false, "AFC unavailable for database swap.")
-                    return
-                }
-            }
-
             if !self.replaceRemoteMediaLibrary(
                 tempDBPath: tempDBPath,
                 finalDBPath: finalDBPath,
                 shmPath: shmPath,
                 walPath: walPath,
-                afc: afc,
                 logContext: "[ArtworkRepair]"
             ) {
-                if let afc { afc_client_free(afc) }
                 try? FileManager.default.removeItem(at: tempDir)
                 completion(false, "Could not swap the repaired database.")
                 return
             }
 
-            if let afc { afc_client_free(afc) }
             try? FileManager.default.removeItem(at: tempDir)
 
             self.sendSyncFinishedNotification()
@@ -890,38 +846,8 @@ extension DeviceManager {
 
         guard !uploads.isEmpty else { return 0 }
 
-        if case .hotd0g = transportMode {
-            let hd = Hotd0gFileAccess()
-            try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
-
-            var uploadedCount = 0
-            for (index, repair) in uploads.enumerated() {
-                guard let artworkData = repair.artworkData else { continue }
-
-                progress("Uploading refreshed artwork \(index + 1)/\(uploads.count)...")
-                let folderName = (repair.relativePath as NSString).deletingLastPathComponent
-                let artworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(repair.relativePath)"
-
-                if !folderName.isEmpty && folderName != "." {
-                    try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)")
-                }
-
-                if (try? hd.writeFile(data: artworkData, to: artworkPath)) != nil {
-                    uploadedCount += 1
-                } else {
-                    Logger.shared.log("[AlbumArtworkRepair] hotd0g artwork upload failed for \(repair.relativePath)")
-                }
-            }
-            return uploadedCount
-        }
-
-        var afc: AfcClientHandle?
-        connectAfcClient(&afc)
-        guard afc != nil else {
-            Logger.shared.log("[AlbumArtworkRepair] AFC unavailable for artwork upload")
-            return 0
-        }
-        defer { afc_client_free(afc) }
+        let hd = Hotd0gFileAccess()
+        try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
 
         var uploadedCount = 0
         for (index, repair) in uploads.enumerated() {
@@ -931,16 +857,16 @@ extension DeviceManager {
             let folderName = (repair.relativePath as NSString).deletingLastPathComponent
             let artworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(repair.relativePath)"
 
-            _ = afc_make_directory(afc, "/iTunes_Control/iTunes/Artwork/Originals")
             if !folderName.isEmpty && folderName != "." {
-                _ = afc_make_directory(afc, "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)")
+                try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)")
             }
 
-            if uploadDataToDeviceWithReconnect(artworkData, remotePath: artworkPath, afc: &afc, verify: false) {
+            if (try? hd.writeFile(data: artworkData, to: artworkPath)) != nil {
                 uploadedCount += 1
+            } else {
+                Logger.shared.log("[AlbumArtworkRepair] hotd0g artwork upload failed for \(repair.relativePath)")
             }
         }
-
         return uploadedCount
     }
 

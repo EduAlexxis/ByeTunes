@@ -19,10 +19,17 @@ struct SplashView: View {
                         .scaleEffect(isAnimating ? 1.0 : 0.8)
                 }
                 
-                Text("ByeTunes")
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .tracking(1)
-                    .opacity(opacity)
+                VStack(spacing: 6) {
+                    Text("ByeTunes")
+                        .font(.system(size: 40, weight: .bold, design: .rounded))
+                        .tracking(1)
+
+                    Text(AppEdition.name)
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .tracking(1)
+                        .foregroundColor(.secondary)
+                }
+                .opacity(opacity)
             }
         }
         .onAppear {
