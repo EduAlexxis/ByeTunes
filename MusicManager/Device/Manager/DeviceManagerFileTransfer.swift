@@ -9,7 +9,27 @@ import SQLite3
 extension DeviceManager {
     func downloadFileFromDevice(remotePath: String, completion: @escaping (Data?) -> Void) {
         Logger.shared.log("[DeviceManager] downloadFileFromDevice called for: \(remotePath)")
-        
+
+        // Try hotd0g first when in that mode
+        if case .hotd0g = transportMode {
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.ensureHotd0gEscape()
+                do {
+                    let data = try Hotd0gFileAccess().readFile(at: remotePath)
+                    Logger.shared.log("[DeviceManager] Downloaded \(data.count) bytes from \(remotePath) (hotd0g)")
+                    completion(data)
+                } catch {
+                    Logger.shared.log("[DeviceManager] hotd0g download failed: \(error), falling back to AFC")
+                    self.downloadViaAFC(remotePath: remotePath, completion: completion)
+                }
+            }
+            return
+        }
+
+        downloadViaAFC(remotePath: remotePath, completion: completion)
+    }
+
+    private func downloadViaAFC(remotePath: String, completion: @escaping (Data?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var afc: AfcClientHandle?
             self.connectAfcClient(&afc)
@@ -85,20 +105,55 @@ extension DeviceManager {
     
     func uploadFileToDevice(localURL: URL, remotePath: String, completion: @escaping (Bool) -> Void) {
         Logger.shared.log("[DeviceManager] uploadFileToDevice called: \(localURL.lastPathComponent) -> \(remotePath)")
-        
+
+        if case .hotd0g = transportMode {
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.ensureHotd0gEscape()
+                let needsSecurityScope = localURL.startAccessingSecurityScopedResource()
+                defer { if needsSecurityScope { localURL.stopAccessingSecurityScopedResource() } }
+                guard let data = try? Data(contentsOf: localURL) else {
+                    Logger.shared.log("[DeviceManager] ERROR: Could not read file data for hotd0g upload")
+                    completion(false)
+                    return
+                }
+                do {
+                    try Hotd0gFileAccess().writeFile(data: data, to: remotePath)
+                    Logger.shared.log("[DeviceManager] Uploaded \(data.count) bytes to \(remotePath) (hotd0g)")
+                    completion(true)
+                } catch {
+                    Logger.shared.log("[DeviceManager] hotd0g upload failed: \(error), falling back to AFC")
+                    self.uploadViaAFC(localURL: localURL, remotePath: remotePath, completion: completion)
+                }
+            }
+            return
+        }
+
+        uploadViaAFC(localURL: localURL, remotePath: remotePath, completion: completion)
+    }
+
+    private func uploadViaAFC(localURL: URL, remotePath: String, completion: @escaping (Bool) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var afc: AfcClientHandle?
-            
             self.connectAfcClient(&afc)
-            
             guard afc != nil else {
                 Logger.shared.log("[DeviceManager] ERROR: AFC client is nil for upload")
                 completion(false)
                 return
             }
             defer { afc_client_free(afc) }
-
             completion(self.uploadFileToDevice(localURL: localURL, remotePath: remotePath, afc: afc))
+        }
+    }
+
+    func ensureHotd0gEscape() {
+        let service = Hotd0gService.shared
+        guard !service.isConnected else { return }
+        let sem = DispatchSemaphore(value: 0)
+        do {
+            try service.connect()
+            try service.fullEscape()
+        } catch {
+            Logger.shared.log("[DeviceManager] hotd0g escape failed: \(error)")
         }
     }
 
@@ -533,6 +588,29 @@ extension DeviceManager {
     func listFilesOrConfirmMissing(remotePath: String, completion: @escaping (DirectoryListResult) -> Void) {
         Logger.shared.log("[DeviceManager] listFilesOrConfirmMissing called for: \(remotePath)")
 
+        if case .hotd0g = transportMode {
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.ensureHotd0gEscape()
+                do {
+                    let files = try Hotd0gFileAccess().listDirectory(at: remotePath)
+                    completion(.files(files))
+                } catch {
+                    // Directory not found = confirmedMissing, other errors = unknown
+                    if (error as NSError).domain == NSCocoaErrorDomain ||
+                       error.localizedDescription.contains("No such file") {
+                        completion(.confirmedMissing)
+                    } else {
+                        Logger.shared.log("[DeviceManager] hotd0g list failed: \(error), falling back to AFC")
+                        self.listViaAFC(remotePath: remotePath, completion: completion)
+                    }
+                }
+            }
+            return
+        }
+        listViaAFC(remotePath: remotePath, completion: completion)
+    }
+
+    private func listViaAFC(remotePath: String, completion: @escaping (DirectoryListResult) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var afc: AfcClientHandle?
             self.connectAfcClient(&afc)
@@ -597,7 +675,25 @@ extension DeviceManager {
 
     func listFiles(remotePath: String, completion: @escaping ([String]?) -> Void) {
         Logger.shared.log("[DeviceManager] listFiles called for: \(remotePath)")
-        
+
+        if case .hotd0g = transportMode {
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.ensureHotd0gEscape()
+                do {
+                    let files = try Hotd0gFileAccess().listDirectory(at: remotePath)
+                    completion(files)
+                } catch {
+                    Logger.shared.log("[DeviceManager] hotd0g list failed: \(error), falling back to AFC")
+                    self.listViaAFCSimple(remotePath: remotePath, completion: completion)
+                }
+            }
+            return
+        }
+
+        listViaAFCSimple(remotePath: remotePath, completion: completion)
+    }
+
+    private func listViaAFCSimple(remotePath: String, completion: @escaping ([String]?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             var afc: AfcClientHandle?
             self.connectAfcClient(&afc)

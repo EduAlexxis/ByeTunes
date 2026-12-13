@@ -66,6 +66,43 @@ extension DispatchSemaphore {
 
 class DeviceManager: ObservableObject {
 
+    /// Which file access transport to use.
+    enum TransportMode {
+        /// Legacy loopback VPN + AFC (requires LocalDevVPN)
+        case afc
+        /// hotd0g sandbox escape (iOS 15.0–27.3, no VPN needed)
+        case hotd0g
+    }
+
+    /// The active transport mode. Override by setting before connecting.
+    var transportMode: TransportMode {
+        get {
+            if !_transportModeSet {
+                // Auto-select: hotd0g for supported OS, AFC otherwise
+                let v = ProcessInfo.processInfo.operatingSystemVersion
+                if v.majorVersion >= 15 && v.majorVersion <= 27 {
+                    return .hotd0g
+                }
+            }
+            return _transportMode
+        }
+        set {
+            _transportMode = newValue
+            _transportModeSet = true
+        }
+    }
+    private var _transportMode: TransportMode = .afc
+    private var _transportModeSet = false
+
+    /// Returns the active file access implementation based on transportMode.
+    var fileAccess: DeviceFileAccess {
+        if case .hotd0g = transportMode {
+            return Hotd0gFileAccess()
+        }
+        // Legacy AFC — we store a reference to the DM's extension methods
+        return AfcFileAccess(deviceManager: self)
+    }
+
     // MARK: - Nested Types
     struct DatabaseSnapshotInfo: Identifiable {
         var id: String { folderName }
@@ -281,6 +318,9 @@ class DeviceManager: ObservableObject {
     }
 
     var hasActiveTransport: Bool {
+        if case .hotd0g = transportMode {
+            return Hotd0gService.shared.isConnected
+        }
         if requiresRPPairingTunnel {
             return rpAdapter != nil && rpHandshake != nil
         }
