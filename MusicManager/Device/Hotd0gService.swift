@@ -2,14 +2,15 @@
 //  Hotd0gService.swift
 //  ByeTunes
 //
-//  Swift-friendly abstraction over the hotd0g sandbox escape.
+//  Swift-friendly abstraction over the blobswap sandbox escape.
 //  Replaces the need for a loopback VPN + AFC connection when
-//  running on iOS 15.0–27.3 (RC) by exploiting VoiceShortcuts.xpc
-//  to gain direct filesystem access.
+//  running on iOS 17.0–27.3 by exploiting VoiceShortcuts.xpc.
+//
+//  Uses the blobswap approach: carrier bookmark + PhotosFileProvider
+//  path traversal to access /private/var/mobile/{Containers,Media}.
 //
 
 import Foundation
-import os.log
 
 // MARK: - Errors
 
@@ -20,109 +21,99 @@ enum Hotd0gError: LocalizedError {
     case pathNotAccessible(String)
     case readFailed(String)
     case unsupportedOS(String)
+    case noCarrier
 
     var errorDescription: String? {
         switch self {
-        case .connectFailed(let detail): return "hotd0g: connect failed — \(detail)"
-        case .grantFailed(let detail):   return "hotd0g: grant failed — \(detail)"
-        case .notConnected:              return "hotd0g: not connected to VoiceShortcuts.xpc"
-        case .pathNotAccessible(let p):  return "hotd0g: path not accessible — \(p)"
-        case .readFailed(let detail):    return "hotd0g: read failed — \(detail)"
-        case .unsupportedOS(let v):      return "hotd0g: iOS \(v) is not supported (requires 15.0–27.3 RC)"
+        case .connectFailed(let detail): return "escape: connect failed — \(detail)"
+        case .grantFailed(let detail):   return "escape: grant failed — \(detail)"
+        case .notConnected:              return "escape: not connected"
+        case .pathNotAccessible(let p):  return "escape: path not accessible — \(p)"
+        case .readFailed(let detail):    return "escape: read failed — \(detail)"
+        case .unsupportedOS(let v):      return "escape: iOS \(v) not supported (needs 17.0–27.3)"
+        case .noCarrier:                 return "escape: no carrier bookmark configured"
         }
     }
 }
 
 // MARK: - Hotd0gService
 
-/// Provides direct filesystem access to `/private/var/mobile/Media/iTunes_Control/`
-/// and related paths via the hotd0g sandbox escape, replacing the AFC + VPN approach.
+/// Provides direct filesystem access to `/private/var/mobile/{Media,Containers}`
+/// via the blobswap PhotosFileProvider path traversal exploit.
 final class Hotd0gService {
 
     static let shared = Hotd0gService()
 
     private init() {}
 
-    /// Whether we've connected and have at least one grant active.
+    /// Whether we've connected and issued at least one grant.
     private(set) var isConnected = false
 
     /// The prefix under which iTunes media data lives.
     static let mediaRoot = "/private/var/mobile/Media"
 
-    // MARK: - Connection
+    /// Saved carrier bookmark data (persisted across launches).
+    private var savedCarrierBookmark: Data? {
+        get { UserDefaults.standard.data(forKey: "blobswap_carrier_bm") }
+        set { UserDefaults.standard.set(newValue, forKey: "blobswap_carrier_bm") }
+    }
 
-    /// Connect to `com.apple.siri.VoiceShortcuts.xpc`.
-    /// Must be called before any grant operation.
-    func connect() throws {
+    // MARK: - Carrier Setup
+
+    /// Set up the carrier bookmark from a URL (any file/folder URL on the device).
+    /// The bookmark is saved so it persists across app launches.
+    /// Call this once during onboarding.
+    func setCarrier(from url: URL) throws {
+        guard url.startAccessingSecurityScopedResource() else {
+            throw Hotd0gError.grantFailed("could not access \(url.path)")
+        }
+        defer { url.stopAccessingSecurityScopedResource() }
+
+        let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        savedCarrierBookmark = bookmark
+        bs_set_carrier(bookmark)
+        Logger.shared.log("[Hotd0gService] Carrier set from \(url.path)")
+    }
+
+    /// Whether a carrier bookmark has been saved.
+    var hasCarrier: Bool {
+        savedCarrierBookmark != nil
+    }
+
+    /// Load the saved carrier. Returns true if a valid carrier was loaded.
+    func loadCarrier() -> Bool {
+        guard let bm = savedCarrierBookmark else { return false }
+        bs_set_carrier(bm)
+        isConnected = true // the C code connects lazily
+        return true
+    }
+
+    // MARK: - Grant
+
+    /// Grant access to a path under /private/var/mobile/Media or /private/var/mobile/Containers.
+    /// After this call, the path and its subtree are accessible via POSIX calls.
+    func grant(path: String) throws {
+        guard hasCarrier else { throw Hotd0gError.noCarrier }
         guard isSupportedOS() else {
             let v = ProcessInfo.processInfo.operatingSystemVersion
             throw Hotd0gError.unsupportedOS("\(v.majorVersion).\(v.minorVersion).\(v.patchVersion)")
         }
 
-        hd_set_logger { line in
-            Logger.shared.log("[hotd0g] \(line)")
-        }
+        path.withCString { bs_grant($0) }
 
-        let result = hd_connect() as NSDictionary? ?? [:]
-        guard (result["ok"] as? Bool) == true else {
-            let err = result["error"] as? String ?? "unknown error"
-            throw Hotd0gError.connectFailed(err)
+        // Verify the grant worked
+        let s = status(path: path)
+        guard s.readable else {
+            throw Hotd0gError.grantFailed("\(path) still not readable after grant")
         }
-
         isConnected = true
-        Logger.shared.log("[Hotd0gService] Connected: \(result["control"] as? String ?? "")")
+        Logger.shared.log("[Hotd0gService] Granted \(path) — writable: \(s.writable)")
     }
 
-    // MARK: - Grants
-
-    /// Grant access to a specific path via regular bookmark resolution.
-    /// The path must already be stat-able (i.e., not sandbox-hidden).
-    @discardableResult
-    func grant(path: String) throws -> Bool {
-        guard isConnected else { throw Hotd0gError.notConnected }
-        let result = hd_grant(path) as NSDictionary? ?? [:]
-        guard (result["ok"] as? Bool) == true else {
-            let detail = result["error"] as? String ?? result["stage"] as? String ?? "unknown"
-            throw Hotd0gError.grantFailed(detail)
-        }
-        let tokenClass = result["tokenClass"] as? String ?? "unknown"
-        Logger.shared.log("[Hotd0gService] Granted \(path) — token: \(tokenClass)")
-        return tokenClass == "read-write"
-    }
-
-    /// Grant access to a path via PhotosFileProvider path traversal.
-    /// Works on paths under `/private/var/mobile/Media` and `/private/var/mobile/Containers`.
-    @discardableResult
-    func grantViaPhotos(path: String) throws -> Bool {
-        guard isConnected else { throw Hotd0gError.notConnected }
-        let result = hd_photos_grant(path) as NSDictionary? ?? [:]
-        guard (result["ok"] as? Bool) == true else {
-            let detail = result["error"] as? String ?? result["state"] as? String ?? "unknown"
-            throw Hotd0gError.grantFailed("PhotosFileProvider: \(detail)")
-        }
-        let writable = result["writable"] as? Bool ?? false
-        Logger.shared.log("[Hotd0gService] Photos grant for \(path) — writable: \(writable)")
-        return writable
-    }
-
-    /// Grant access via LocalStorage fid=<inode> namespace.
-    /// Useful for sandbox-hidden paths that can't be stat'd.
-    @discardableResult
-    func grantViaFid(path: String) throws -> Bool {
-        guard isConnected else { throw Hotd0gError.notConnected }
-        let result = hd_fid_grant(path) as NSDictionary? ?? [:]
-        guard (result["ok"] as? Bool) == true else {
-            let detail = result["detail"] as? String ?? result["stage"] as? String ?? "unknown"
-            throw Hotd0gError.grantFailed("fid=: \(detail)")
-        }
-        return true
-    }
-
-    /// Convenience: grant access to the iTunes Control tree under Media.
-    /// This is the primary path ByeTunes needs for music library management.
-    @discardableResult
-    func grantITunesControl() throws -> Bool {
+    /// Convenience: grant access to iTunes Control paths.
+    func grantITunesControl() throws {
         let paths = [
+            Self.mediaRoot,
             "\(Self.mediaRoot)/iTunes_Control",
             "\(Self.mediaRoot)/iTunes_Control/iTunes",
             "\(Self.mediaRoot)/iTunes_Control/Music",
@@ -130,152 +121,140 @@ final class Hotd0gService {
             "\(Self.mediaRoot)/iTunes_Control/iTunes/Artwork/Originals",
             "\(Self.mediaRoot)/iTunes_Control/Ringtones",
         ]
-        var allGranted = true
         for path in paths {
-            do {
-                let writable = try grantViaPhotos(path: path)
-                if !writable { allGranted = false }
-            } catch {
-                Logger.shared.log("[Hotd0gService] Failed to grant \(path): \(error.localizedDescription)")
-                // Try fid= grant as fallback
-                do {
-                    try grantViaFid(path: path)
-                } catch {
-                    Logger.shared.log("[Hotd0gService] fid= fallback also failed for \(path): \(error.localizedDescription)")
-                    allGranted = false
-                }
-            }
+            let s = status(path: path)
+            if s.readable && s.writable { continue }
+            try? grant(path: path)
         }
-        return allGranted
+    }
+
+    /// Full escape: grant access to the widest useful paths.
+    func fullEscape() throws {
+        try grant(path: "/private/var/mobile/Containers")
+        try grant(path: Self.mediaRoot)
+        try grantITunesControl()
     }
 
     // MARK: - Filesystem Operations
 
-    /// Check whether a path is accessible (exists, readable, writable).
     func status(path: String) -> (exists: Bool, isDir: Bool, readable: Bool, writable: Bool, size: UInt64) {
-        let result = hd_status(path) as NSDictionary? ?? [:]
+        var st = stat()
+        let exists = stat(path, &st) == 0
+        let le = exists ? 0 : errno
+        if !exists { return (false, false, false, false, 0) }
+        let isDir = (st.st_mode & S_IFMT) == S_IFDIR
         return (
-            exists: (result["exists"] as? Bool) ?? false,
-            isDir: (result["isDir"] as? Bool) ?? false,
-            readable: (result["readable"] as? Bool) ?? false,
-            writable: (result["writable"] as? Bool) ?? false,
-            size: (result["size"] as? UInt64) ?? 0
+            exists: true,
+            isDir: isDir,
+            readable: access(path, R_OK) == 0,
+            writable: access(path, W_OK) == 0,
+            size: UInt64(st.st_size)
         )
     }
 
-    /// List a directory.
-    func list(path: String) throws -> [(name: String, path: String, isDir: Bool)] {
-        let result = hd_list(path) as NSDictionary? ?? [:]
-        guard (result["ok"] as? Bool) == true else {
+    func list(path: String) throws -> [(name: String, fullPath: String, isDir: Bool)] {
+        guard let dir = opendir(path) else {
             throw Hotd0gError.pathNotAccessible(path)
         }
-        let entries = result["entries"] as? [[String: Any]] ?? []
-        return entries.map { entry in
-            (
-                name: entry["name"] as? String ?? "",
-                path: entry["path"] as? String ?? "",
-                isDir: (entry["isDir"] as? Bool) ?? false
-            )
+        defer { closedir(dir) }
+        var entries: [(String, String, Bool)] = []
+        while let entry = readdir(dir) {
+            let name = String(cString: entry.pointee.d_name)
+            if name == "." || name == ".." { continue }
+            let fullPath = path.hasSuffix("/") ? "\(path)\(name)" : "\(path)/\(name)"
+            let isDir = entry.pointee.d_type == DT_DIR
+            entries.append((name, fullPath, isDir))
         }
+        return entries
     }
 
-    /// Read the contents of a file at the given path.
     func read(path: String, offset: UInt64 = 0, maxBytes: UInt64 = UInt64.max) throws -> Data {
-        let result = hd_read(path, offset, maxBytes) as NSDictionary? ?? [:]
-        guard (result["ok"] as? Bool) == true else {
-            let errnoVal = result["errnoValue"] as? Int ?? -1
-            throw Hotd0gError.readFailed("errno=\(errnoVal)")
+        let fd = open(path, O_RDONLY)
+        guard fd >= 0 else { throw Hotd0gError.readFailed("errno=\(errno)") }
+        defer { close(fd) }
+        if offset > 0 { lseek(fd, off_t(offset), SEEK_SET) }
+        let size = min(maxBytes, 1024 * 1024 * 100) // cap at 100MB
+        var data = Data(count: Int(size))
+        let got = data.withUnsafeMutableBytes { buf in
+            read(fd, buf.baseAddress, buf.count)
         }
-        return result["data"] as? Data ?? Data()
+        guard got >= 0 else { throw Hotd0gError.readFailed("errno=\(errno)") }
+        data.count = got
+        return data
     }
 
-    /// Read the entire file at the given path.
     func readEntireFile(path: String) throws -> Data {
-        let status = self.status(path: path)
-        guard status.exists, !status.isDir else {
-            throw Hotd0gError.pathNotAccessible(path)
-        }
-        let size = status.size
-        guard size > 0 else { return Data() }
-        // Read in chunks for large files
-        let chunkSize: UInt64 = 8 * 1024 * 1024 // 8 MB
-        var resultData = Data()
+        let s = status(path: path)
+        guard s.exists, !s.isDir else { throw Hotd0gError.pathNotAccessible(path) }
+        guard s.size > 0 else { return Data() }
+        let chunkSize: UInt64 = 8 * 1024 * 1024
+        var result = Data()
         var offset: UInt64 = 0
-        while offset < size {
-            let remaining = size - offset
+        while offset < s.size {
+            let remaining = s.size - offset
             let thisChunk = min(remaining, chunkSize)
             let chunk = try read(path: path, offset: offset, maxBytes: thisChunk)
-            resultData.append(chunk)
+            result.append(chunk)
             offset += UInt64(chunk.count)
             if chunk.isEmpty { break }
         }
-        return resultData
+        return result
     }
 
-    /// Write data to a file on the device.
-    /// The file must already exist and be writable (after grant).
     @discardableResult
     func write(data: Data, to path: String, offset: UInt64 = 0) throws -> Int {
-        let s = self.status(path: path)
-        guard s.writable else {
-            throw Hotd0gError.pathNotAccessible("\(path) is not writable")
+        let flags = O_WRONLY | O_CREAT | (offset > 0 ? 0 : O_TRUNC)
+        let fd = open(path, flags, 0644)
+        guard fd >= 0 else { throw Hotd0gError.grantFailed("open for write: errno=\(errno)") }
+        defer { close(fd) }
+        if offset > 0 { lseek(fd, off_t(offset), SEEK_SET) }
+        let written = data.withUnsafeBytes { buf in
+            write(fd, buf.baseAddress, buf.count)
         }
-        let result = hd_write(path, offset, data)
-        guard result >= 0 else {
-            throw Hotd0gError.grantFailed("write returned \(result)")
-        }
-        return Int(result)
+        guard written >= 0 else { throw Hotd0gError.grantFailed("write: errno=\(errno)") }
+        return Int(written)
     }
 
-    /// Make a remote directory (recursive if needed).
     func makeDirectory(path: String) throws {
-        let s = self.status(path: path)
+        let s = status(path: path)
         if s.exists && s.isDir { return }
-        guard hd_make_directory(path) else {
-            throw Hotd0gError.grantFailed("mkdir failed for \(path)")
+        let parent = (path as NSString).deletingLastPathComponent
+        if parent != path { try? makeDirectory(path: parent) }
+        guard mkdir(path, 0755) == 0 || errno == EEXIST else {
+            throw Hotd0gError.grantFailed("mkdir \(path): errno=\(errno)")
         }
     }
 
-    /// Remove a file or empty directory.
     func remove(path: String) throws {
-        guard hd_remove(path) else {
-            throw Hotd0gError.grantFailed("remove failed for \(path)")
-        }
+        let s = status(path: path)
+        guard s.exists else { return }
+        let result = s.isDir ? rmdir(path) : unlink(path)
+        guard result == 0 else { throw Hotd0gError.grantFailed("remove \(path): errno=\(errno)") }
     }
 
-    /// Move/rename a file.
     func move(from: String, to: String) throws {
-        guard hd_rename(from, to) else {
-            throw Hotd0gError.grantFailed("rename \(from) -> \(to) failed")
+        guard rename(from, to) == 0 else {
+            throw Hotd0gError.grantFailed("rename \(from) → \(to): errno=\(errno)")
         }
-    }
-
-    // MARK: - Identity
-
-    /// Get device/app identity info.
-    func identity() -> [String: String] {
-        let result = hd_identity() as NSDictionary? ?? [:]
-        return result as! [String: String]
     }
 
     // MARK: - Helpers
 
-    /// Check if the current iOS version is within the supported range (15.0–27.3 RC).
     private func isSupportedOS() -> Bool {
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        if v.majorVersion < 15 { return false }
+        if v.majorVersion < 17 { return false }
         if v.majorVersion > 27 { return false }
         if v.majorVersion == 27 && v.minorVersion > 3 { return false }
         return true
     }
 }
 
-// MARK: - Convenience wrappers for AFC replacement
+// MARK: - Convenience
 
-/// Translates the old AFC-style paths to absolute media paths.
 func resolveITunesControlPath(_ afcRelative: String) -> String {
-    // AFC paths like /iTunes_Control/iTunes/MediaLibrary.sqlitedb
-    // are actually at /private/var/mobile/Media/iTunes_Control/iTunes/MediaLibrary.sqlitedb
+    if afcRelative.hasPrefix("/private/") || afcRelative.hasPrefix("/var/") {
+        return afcRelative
+    }
     if afcRelative.hasPrefix("/") {
         return "\(Hotd0gService.mediaRoot)\(afcRelative)"
     }

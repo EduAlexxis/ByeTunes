@@ -115,14 +115,7 @@ final class Hotd0gFileAccess: DeviceFileAccess {
     /// Convert a legacy AFC-style path (/iTunes_Control/...) to an absolute
     /// POSIX path (/private/var/mobile/Media/iTunes_Control/...).
     private func resolvePath(_ path: String) -> String {
-        if path.hasPrefix("/private/") || path.hasPrefix("/var/") {
-            return path
-        }
-        // AFC-style relative path
-        if path.hasPrefix("/") {
-            return "/private/var/mobile/Media\(path)"
-        }
-        return "/private/var/mobile/Media/\(path)"
+        return resolveITunesControlPath(path)
     }
 }
 
