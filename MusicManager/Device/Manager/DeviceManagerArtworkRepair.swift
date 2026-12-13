@@ -13,9 +13,11 @@ extension DeviceManager {
             return
         }
 
-        guard hasValidExpectedPairingFile else {
-            completion(false, "Import your RP Pairing File first.")
-            return
+        if case .afc = transportMode {
+            guard hasValidExpectedPairingFile else {
+                completion(false, "Import your RP Pairing File first.")
+                return
+            }
         }
 
         let token = beginRepairOperation()
@@ -26,7 +28,7 @@ extension DeviceManager {
         if heartbeatReady && hasActiveTransport {
             startRepair()
         } else {
-            startHeartbeat { connected in
+            startHeartbeat(forceReconnect: true) { connected in
                 if self.isRepairOperationCancelled(token) {
                     completion(false, "Repair cancelled.")
                     return
@@ -41,9 +43,11 @@ extension DeviceManager {
     }
 
     func repairExperimentalAlbumArtworkPointers(progress: @escaping (String) -> Void, completion: @escaping (Bool, String) -> Void) {
-        guard hasValidExpectedPairingFile else {
-            completion(false, "Import your RP Pairing File first.")
-            return
+        if case .afc = transportMode {
+            guard hasValidExpectedPairingFile else {
+                completion(false, "Import your RP Pairing File first.")
+                return
+            }
         }
 
         let token = beginRepairOperation()
@@ -55,7 +59,7 @@ extension DeviceManager {
         if heartbeatReady && hasActiveTransport {
             startRepair()
         } else {
-            startHeartbeat { connected in
+            startHeartbeat(forceReconnect: true) { connected in
                 if self.isRepairOperationCancelled(token) {
                     completion(false, "Repair cancelled.")
                     return
@@ -740,7 +744,12 @@ extension DeviceManager {
                 date_released = CASE WHEN \(repair.releaseDate) > 0 THEN \(repair.releaseDate) ELSE date_released END,
                 subscription_store_item_id = \(repair.subscriptionStoreItemId),
                 is_mastered_for_itunes = \(repair.masteredForItunes),
-                store_flavor = '\(escapedStoreFlavor)'
+                store_flavor = '\(escapedStoreFlavor)',
+                store_saga_id = CASE WHEN \(repair.storeItemId) > 0 THEN \(repair.storeItemId) ELSE store_saga_id END,
+                match_redownload_params = CASE WHEN \(repair.storeItemId) > 0 THEN 'sagaId=\(repair.storeItemId)' ELSE match_redownload_params END,
+                cloud_asset_available = CASE WHEN \(repair.storeItemId) > 0 THEN 1 ELSE cloud_asset_available END,
+                cloud_in_my_library = CASE WHEN \(repair.storeItemId) > 0 THEN 1 ELSE cloud_in_my_library END,
+                sync_in_my_library = CASE WHEN \(repair.storeItemId) > 0 THEN 1 ELSE sync_in_my_library END
             WHERE item_pid = \(repair.itemPid)
             """)
 

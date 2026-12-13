@@ -84,6 +84,10 @@ struct MaintenancePanelView: View {
                 }
             }
         }
+        .onAppear {
+            guard !manager.heartbeatReady else { return }
+            manager.connectForUserAction { _ in }
+        }
         .sheet(isPresented: $showingLogViewer) {
             LogViewer()
         }

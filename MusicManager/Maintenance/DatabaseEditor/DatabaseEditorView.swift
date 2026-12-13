@@ -104,6 +104,10 @@ struct DatabaseEditorView: View {
         }
         .navigationTitle("Database Editor")
         .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            guard !manager.heartbeatReady else { return }
+            manager.connectForUserAction { _ in }
+        }
         .sheet(isPresented: $showingPicker) {
             DocumentPicker(types: [.data, .item]) { url in
                 guard let url else { return }

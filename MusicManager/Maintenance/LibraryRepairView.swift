@@ -611,6 +611,10 @@ struct LibraryRepairView: View {
         } message: {
             Text(infoAlertMessage)
         }
+        .onAppear {
+            guard !manager.heartbeatReady else { return }
+            manager.connectForUserAction { _ in }
+        }
     }
 
     private var artworkFixPopup: some View {

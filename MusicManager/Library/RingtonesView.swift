@@ -293,6 +293,10 @@ struct RingtonesView: View {
                 .zIndex(100)
             }
         }
+        .onAppear {
+            guard !manager.heartbeatReady else { return }
+            manager.connectForUserAction { _ in }
+        }
         .sheet(isPresented: $showingPicker) {
             DocumentPicker(types: Self.supportedTypes, allowsMultiple: true) { urls in
                 handleImport(urls)

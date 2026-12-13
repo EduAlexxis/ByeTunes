@@ -47,6 +47,7 @@ extension DeviceManager {
     }
 
     func verifyTunnelAfterNetworkChange() {
+        if case .hotd0g = transportMode { return }
         DispatchQueue.global(qos: .userInitiated).async {
             guard self.heartbeatReady && self.hasActiveTransport else { return }
             let reachable = self.canStillReachDevice()
@@ -190,7 +191,7 @@ extension DeviceManager {
     func startHeartbeat(forceReconnect: Bool = false, userInitiated: Bool = false, mobileGateCleared: Bool = false, completion: ((Bool) -> Void)? = nil) {
         // In hotd0g mode, the sandbox escape replaces the heartbeat entirely
         if case .hotd0g = transportMode {
-            if Hotd0gService.shared.isConnected {
+            if !forceReconnect && Hotd0gService.shared.isConnected {
                 DispatchQueue.main.async {
                     self.connectionStatus = "Connected"
                     self.heartbeatReady = true
