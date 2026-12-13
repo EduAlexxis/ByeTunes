@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UniformTypeIdentifiers
 
 // MARK: - Connection
@@ -146,6 +147,85 @@ extension SettingsView {
                 }
                 .padding(.vertical, 14)
                 .padding(.horizontal, 16)
+
+                if Hotd0gService.shared.hasCarrier {
+                    Divider().padding(.leading, 56)
+
+                    HStack {
+                        Image(systemName: "shield.lefthalf.filled")
+                            .font(.body)
+                            .foregroundColor(.primary)
+                            .frame(width: 28)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Sandbox Escape")
+                                .font(.body)
+                                .foregroundColor(.primary)
+                            Text(Hotd0gService.shared.isConnected ? "Active" : "Ready")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+
+                        Spacer()
+
+                        if !Hotd0gService.shared.isConnected {
+                            Button("Activate") {
+                                DispatchQueue.global(qos: .userInitiated).async {
+                                    Hotd0gService.shared.loadCarrier()
+                                    do {
+                                        try Hotd0gService.shared.grantITunesControl()
+                                        DispatchQueue.main.async {
+                                            manager.objectWillChange.send()
+                                        }
+                                    } catch {
+                                        Logger.shared.log("[Settings] Escape failed: \(error)")
+                                    }
+                                }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.accentColor)
+                            .clipShape(Capsule())
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.green)
+                        }
+                    }
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 16)
+                } else {
+                    Divider().padding(.leading, 56)
+
+                    Button {
+                        pickCarrierBookmark()
+                    } label: {
+                        HStack {
+                            Image(systemName: "shield.lefthalf.filled")
+                                .font(.body)
+                                .foregroundColor(.primary)
+                                .frame(width: 28)
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sandbox Escape")
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                Text("No VPN needed — pick a file to set up")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+
+                            Spacer()
+
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundColor(Color(.systemGray3))
+                        }
+                        .padding(.vertical, 14)
+                        .padding(.horizontal, 16)
+                    }
+                }
             }
             .background(Color(.systemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -153,6 +233,17 @@ extension SettingsView {
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(Color(.systemGray5), lineWidth: 1)
             )
+        }
+    }
+
+    func pickCarrierBookmark() {
+        // Present a document picker for the user to pick any accessible file
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data, .item], asCopy: false)
+        picker.allowsMultipleSelection = false
+        picker.delegate = CarrierPickerDelegate()
+        if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+           let root = windowScene.windows.first?.rootViewController {
+            root.present(picker, animated: true)
         }
     }
 
@@ -236,6 +327,23 @@ extension SettingsView {
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(Color(.systemGray5), lineWidth: 1)
             )
+        }
+    }
+}
+
+// MARK: - Carrier Bookmark Picker
+
+class CarrierPickerDelegate: NSObject, UIDocumentPickerDelegate {
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard let url = urls.first else { return }
+        _ = url.startAccessingSecurityScopedResource()
+        do {
+            let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+            UserDefaults.standard.set(bookmark, forKey: "blobswap_carrier_bm")
+            bs_set_carrier(bookmark)
+            Logger.shared.log("[Carrier] Saved carrier from \(url.lastPathComponent)")
+        } catch {
+            Logger.shared.log("[Carrier] Failed: \(error.localizedDescription)")
         }
     }
 }
