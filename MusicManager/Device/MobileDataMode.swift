@@ -584,7 +584,12 @@ private struct DeviceConnectionGate: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear {
-                guard !(manager.heartbeatReady && manager.hasActiveTransport), MobileDataMode.shared.needsGate() else { return }
+                guard !(manager.heartbeatReady && manager.hasActiveTransport) else { return }
+                if case .hotd0g = manager.transportMode {
+                    manager.connectForUserAction { _ in }
+                    return
+                }
+                guard MobileDataMode.shared.needsGate() else { return }
                 manager.connectForUserAction { _ in }
             }
             .onDisappear {

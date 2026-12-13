@@ -353,7 +353,7 @@ struct ContentView: View {
 
         if case .hotd0g = manager.transportMode {
             guard !manager.heartbeatReady, manager.connectionStatus != "Connecting..." else { return }
-            manager.startHeartbeat()
+            manager.startHeartbeat(forceReconnect: true)
             return
         }
 

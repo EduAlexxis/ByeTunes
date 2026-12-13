@@ -455,10 +455,12 @@ class DeviceManager: ObservableObject {
             guard let self else { return }
             guard UIApplication.shared.applicationState == .active, !self.pauseAutoReconnect else { return }
 
-            self.refreshExpectedPairingFileState()
-            guard self.hasValidExpectedPairingFile else {
-                self.logOnce("[DeviceManager] Auto-reconnect skipped: pairing file is not valid", key: "auto_reconnect")
-                return
+            if case .afc = self.transportMode {
+                self.refreshExpectedPairingFileState()
+                guard self.hasValidExpectedPairingFile else {
+                    self.logOnce("[DeviceManager] Auto-reconnect skipped: pairing file is not valid", key: "auto_reconnect")
+                    return
+                }
             }
 
             let timeSinceLastAttempt = Date().timeIntervalSince(self.lastHeartbeatAttemptStartedAt)

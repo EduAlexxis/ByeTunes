@@ -217,6 +217,9 @@ struct SettingsView: View {
             if downloadSearchProvider == DownloadSearchProviderOption.metadata.rawValue {
                 downloadSearchProvider = DownloadSearchProviderOption.itunes.rawValue
             }
+            if !manager.heartbeatReady {
+                manager.connectForUserAction { _ in }
+            }
         }
 
         if showToast {

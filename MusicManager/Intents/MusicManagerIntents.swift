@@ -21,14 +21,14 @@ struct InjectMusicIntent: AppIntent {
         
         
         if !manager.heartbeatReady {
-            manager.startHeartbeat()
+            manager.startHeartbeat(forceReconnect: true)
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
-        
+
         guard manager.heartbeatReady else {
             return .result(dialog: "Device not connected. Please ensure your device is connected and try again.")
         }
-        
+
         var songs: [SongMetadata] = []
         
         for file in audioFiles {
@@ -84,14 +84,14 @@ struct InjectRingtoneIntent: AppIntent {
         
         
         if !manager.heartbeatReady {
-            manager.startHeartbeat()
+            manager.startHeartbeat(forceReconnect: true)
             try? await Task.sleep(nanoseconds: 2_000_000_000)
         }
-        
+
         guard manager.heartbeatReady else {
             return .result(dialog: "Device not connected. Please ensure your device is connected and try again.")
         }
-        
+
         let data = ringtoneFile.data
         let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(ringtoneFile.filename)
         

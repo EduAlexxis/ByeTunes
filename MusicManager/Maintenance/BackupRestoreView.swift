@@ -311,7 +311,8 @@ struct BackupRestoreView: View {
         .navigationTitle("Backup & Restore")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-
+            guard !manager.heartbeatReady else { return }
+            manager.connectForUserAction { _ in }
         }
         .sheet(isPresented: $showingPlaylistSelector) {
             PlaylistBackupSelectorSheet(manager: manager) { successMsg, _ in

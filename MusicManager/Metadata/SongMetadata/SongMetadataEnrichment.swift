@@ -29,7 +29,7 @@ extension SongMetadata {
             } else {
                 song = await enrichWithExactAppleMusicTrack(song, trackID: sourceTrack.id, urlHint: sourceTrack.sourceURL)
                 if song.storeId == 0 {
-                    song = await enrichWithAppleMusicMetadata(song)
+                    song = await enrichWithAppleMusicMetadata(song, requireAlbumMatch: true)
                 }
             }
         } else {
