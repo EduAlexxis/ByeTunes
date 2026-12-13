@@ -1,15 +1,3 @@
-//
-//  Hotd0gService.swift
-//  ByeTunes
-//
-//  Swift-friendly abstraction over the blobswap sandbox escape.
-//  Replaces the need for a loopback VPN + AFC connection when
-//  running on iOS 17.0–27.3 by exploiting VoiceShortcuts.xpc.
-//
-//  Uses the blobswap approach: carrier bookmark + PhotosFileProvider
-//  path traversal to access /private/var/mobile/{Containers,Media}.
-//
-
 import Foundation
 
 // MARK: - Errors
@@ -22,6 +10,7 @@ enum Hotd0gError: LocalizedError {
     case readFailed(String)
     case unsupportedOS(String)
     case noCarrier
+    case missingSiriEntitlement
 
     var errorDescription: String? {
         switch self {
@@ -32,27 +21,24 @@ enum Hotd0gError: LocalizedError {
         case .readFailed(let detail):    return "escape: read failed — \(detail)"
         case .unsupportedOS(let v):      return "escape: iOS \(v) not supported (needs 17.0–27.3)"
         case .noCarrier:                 return "escape: no carrier bookmark configured"
+        case .missingSiriEntitlement:
+            return "Important: This exploit will NOT work with a free Apple Developer certificate. The com.apple.developer.siri entitlement is required for the XPC connection to com.apple.siri.VoiceShortcuts.xpc. Without it, the connection will be interrupted by the kernel sandbox."
         }
     }
 }
 
 // MARK: - Hotd0gService
 
-/// Provides direct filesystem access to `/private/var/mobile/{Media,Containers}`
-/// via the blobswap PhotosFileProvider path traversal exploit.
 final class Hotd0gService {
 
     static let shared = Hotd0gService()
 
     private init() {}
 
-    /// Whether we've connected and issued at least one grant.
     private(set) var isConnected = false
 
-    /// The prefix under which iTunes media data lives.
     static let mediaRoot = "/private/var/mobile/Media"
 
-    /// Saved carrier bookmark data (persisted across launches).
     private var savedCarrierBookmark: Data? {
         get { UserDefaults.standard.data(forKey: "blobswap_carrier_bm") }
         set { UserDefaults.standard.set(newValue, forKey: "blobswap_carrier_bm") }
@@ -60,9 +46,6 @@ final class Hotd0gService {
 
     // MARK: - Carrier Setup
 
-    /// Set up the carrier bookmark from a URL (any file/folder URL on the device).
-    /// The bookmark is saved so it persists across app launches.
-    /// Call this once during onboarding.
     func setCarrier(from url: URL) throws {
         guard url.startAccessingSecurityScopedResource() else {
             throw Hotd0gError.grantFailed("could not access \(url.path)")
@@ -75,20 +58,16 @@ final class Hotd0gService {
         Logger.shared.log("[Hotd0gService] Carrier set from \(url.path)")
     }
 
-    /// Whether a carrier bookmark has been saved.
     var hasCarrier: Bool {
         savedCarrierBookmark != nil
     }
 
-    /// Load the saved carrier, or auto-generate one if none saved.
-    /// Auto-generation creates a real file and bookmarks it — no user interaction.
     func loadCarrier() -> Bool {
         if let bm = savedCarrierBookmark {
             bs_set_carrier(bm)
             isConnected = true
             return true
         }
-        // Auto-generate: create a file in the app's documents dir and bookmark it.
         Logger.shared.log("[Hotd0gService] No saved carrier — auto-generating from a local file")
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!
         let carrierFile = docs.appendingPathComponent(".byetunes_carrier")
@@ -108,15 +87,12 @@ final class Hotd0gService {
         }
     }
 
-    /// Backward-compatible: ensure carrier exists without making the caller handle errors.
     func ensureCarrier() {
         loadCarrier()
     }
 
     // MARK: - Grant
 
-    /// Grant access to a path under /private/var/mobile/Media or /private/var/mobile/Containers.
-    /// After this call, the path and its subtree are accessible via POSIX calls.
     func grant(path: String) throws {
         guard hasCarrier else { throw Hotd0gError.noCarrier }
         guard isSupportedOS() else {
@@ -126,16 +102,17 @@ final class Hotd0gService {
 
         path.withCString { bs_grant($0) }
 
-        // Verify the grant worked
         let s = status(path: path)
         guard s.readable else {
+            if bs_connection_interrupted() {
+                throw Hotd0gError.missingSiriEntitlement
+            }
             throw Hotd0gError.grantFailed("\(path) still not readable after grant")
         }
         isConnected = true
         Logger.shared.log("[Hotd0gService] Granted \(path) — writable: \(s.writable)")
     }
 
-    /// Convenience: grant access to iTunes Control paths.
     func grantITunesControl() throws {
         let paths = [
             Self.mediaRoot,
@@ -154,10 +131,6 @@ final class Hotd0gService {
         runPermissionSweepOnce()
     }
 
-    /// makeDirectory() used to only fix ownership/mode on files, not the directories it
-    /// created, so any directory made before that fix (e.g. older artwork hash folders)
-    /// is stuck unlistable until something writes into it again. Run the recursive
-    /// repair once per install so those stale directories don't have to wait for that.
     private var hasRunPermissionSweep: Bool {
         get { UserDefaults.standard.bool(forKey: "hotd0g_permission_sweep_v1") }
         set { UserDefaults.standard.set(newValue, forKey: "hotd0g_permission_sweep_v1") }
@@ -173,7 +146,6 @@ final class Hotd0gService {
         }
     }
 
-    /// Full escape: grant access to the widest useful paths.
     func fullEscape() throws {
         try grant(path: "/private/var/mobile/Containers")
         try grant(path: Self.mediaRoot)
@@ -222,7 +194,7 @@ final class Hotd0gService {
         guard fd >= 0 else { throw Hotd0gError.readFailed("errno=\(errno)") }
         defer { close(fd) }
         if offset > 0 { lseek(fd, off_t(offset), SEEK_SET) }
-        let size = min(maxBytes, 1024 * 1024 * 100) // cap at 100MB
+        let size = min(maxBytes, 1024 * 1024 * 100)
         var data = Data(count: Int(size))
         let got = data.withUnsafeMutableBytes { buf in
             Darwin.read(fd, buf.baseAddress, buf.count)
@@ -265,12 +237,6 @@ final class Hotd0gService {
         return Int(written)
     }
 
-    /// The exploit's write path (blobswap/PhotosFileProvider traversal) can create files
-    /// under a different effective owner/umask than the mobile-owned files AFC and
-    /// mediaserverd expect, leaving a file that our own process can read (it issued the
-    /// syscall) but that AFC and other system daemons get EPERM on. Stamp every file we
-    /// write or move with the same owner/group/mode as its parent directory so it matches
-    /// its untouched siblings (e.g. iTunes_Control/iTunes/*.plist).
     private func fixOwnershipAndPermissions(at path: String) {
         let parent = (path as NSString).deletingLastPathComponent
         var parentStat = stat()
@@ -282,19 +248,12 @@ final class Hotd0gService {
         if chown(path, parentStat.st_uid, parentStat.st_gid) != 0 {
             Logger.shared.log("[Hotd0gService] WARNING: chown failed for \(path): errno=\(errno)")
         }
-        // A directory needs its execute bit (0755) to stay listable/traversable;
-        // chmod'ing it to 0644 like a file would make it unreadable via opendir().
         let mode: mode_t = isDirectory ? 0o755 : 0o644
         if chmod(path, mode) != 0 {
             Logger.shared.log("[Hotd0gService] WARNING: chmod failed for \(path): errno=\(errno)")
         }
     }
 
-    /// One-time sweep for directories that were created by makeDirectory() before it
-    /// learned to fix ownership/mode on directories (it used to only fix files). Those
-    /// older directories are still stuck unlistable until something happens to write into
-    /// them again. This walks the tree fixing every directory and file it can reach so
-    /// stale ones don't have to wait for an unrelated write to self-heal.
     func repairPermissionsRecursively(at path: String) {
         fixOwnershipAndPermissions(at: path)
         guard let entries = try? list(path: path) else { return }

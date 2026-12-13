@@ -56,23 +56,11 @@ extension DeviceManager {
             }
             plistSem.waitForTransfer()
 
-            if case .hotd0g = self.transportMode {
-                let hd = Hotd0gFileAccess()
-                try? hd.createDirectory(at: primaryRoot)
-                try? hd.createDirectory(at: "\(primaryRoot)/Sync")
-                try? hd.createDirectory(at: legacyRoot)
-                try? hd.createDirectory(at: "\(legacyRoot)/Sync")
-            } else {
-                var afcDir: AfcClientHandle?
-                self.connectAfcClient(&afcDir)
-                if afcDir != nil {
-                    afc_make_directory(afcDir, primaryRoot)
-                    afc_make_directory(afcDir, "\(primaryRoot)/Sync")
-                    afc_make_directory(afcDir, legacyRoot)
-                    afc_make_directory(afcDir, "\(legacyRoot)/Sync")
-                    afc_client_free(afcDir)
-                }
-            }
+            let hd = Hotd0gFileAccess()
+            try? hd.createDirectory(at: primaryRoot)
+            try? hd.createDirectory(at: "\(primaryRoot)/Sync")
+            try? hd.createDirectory(at: legacyRoot)
+            try? hd.createDirectory(at: "\(legacyRoot)/Sync")
 
             progress("Uploading ringtones...")
             var uploadedRingtones: [SongMetadata] = []
@@ -229,38 +217,16 @@ extension DeviceManager {
                     uploadSem.waitForTransfer()
                     
                     if uploadOK {
-                        if case .hotd0g = self.transportMode {
-                            if self.replaceRemoteMediaLibrary(
-                                tempDBPath: tempDBPath,
-                                finalDBPath: finalDBPath,
-                                shmPath: shmPath,
-                                walPath: walPath,
-                                logContext: "[Ringtone-DB]"
-                            ) {
-                                Logger.shared.log("[Ringtone-DB] Database swapped successfully with ringtone entries")
-                            } else {
-                                Logger.shared.log("[Ringtone-DB] Failed to swap database after ringtone insert")
-                            }
+                        if self.replaceRemoteMediaLibrary(
+                            tempDBPath: tempDBPath,
+                            finalDBPath: finalDBPath,
+                            shmPath: shmPath,
+                            walPath: walPath,
+                            logContext: "[Ringtone-DB]"
+                        ) {
+                            Logger.shared.log("[Ringtone-DB] Database swapped successfully with ringtone entries")
                         } else {
-                            var afcSwap: AfcClientHandle?
-                            self.connectAfcClient(&afcSwap)
-                            if let afcSwap {
-                                if self.replaceRemoteMediaLibrary(
-                                    tempDBPath: tempDBPath,
-                                    finalDBPath: finalDBPath,
-                                    shmPath: shmPath,
-                                    walPath: walPath,
-                                    afc: afcSwap,
-                                    logContext: "[Ringtone-DB]"
-                                ) {
-                                    Logger.shared.log("[Ringtone-DB] Database swapped successfully with ringtone entries")
-                                } else {
-                                    Logger.shared.log("[Ringtone-DB] Failed to swap database after ringtone insert")
-                                }
-                                afc_client_free(afcSwap)
-                            } else {
-                                Logger.shared.log("[Ringtone-DB] Could not open AFC for database swap")
-                            }
+                            Logger.shared.log("[Ringtone-DB] Failed to swap database after ringtone insert")
                         }
                     } else {
                         Logger.shared.log("[Ringtone-DB] Failed to upload updated ringtone database")

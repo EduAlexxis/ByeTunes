@@ -69,12 +69,7 @@ extension MusicView {
         return "Use Review Batch Metadata to make edits before injecting."
     }
 
-    /// Darwin notifications don't make Music live-reload its library (confirmed: it still
-    /// needs a manual restart to see changes), and there's no privileged channel in hotd0g
-    /// mode to force that reload ourselves. Tell the person plainly instead of leaving them
-    /// wondering why their new songs aren't showing up yet.
     func injectionSuccessTitle(base: String) -> String {
-        guard case .hotd0g = manager.transportMode else { return base }
         return "\(base) — Reopen Music to see it"
     }
 

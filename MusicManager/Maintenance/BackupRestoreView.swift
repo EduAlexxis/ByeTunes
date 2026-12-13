@@ -459,11 +459,6 @@ struct BackupRestoreView: View {
                     Text(snapshotProgressTitle)
                         .font(.headline)
                         .foregroundColor(.primary)
-
-                    Text(isCreatingFullBackup ? "Hang tight, full backups can take some time." : "Hang tight, this could take some time.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
                 }
 
                 VStack(spacing: 10) {

@@ -336,18 +336,7 @@ extension DeviceManager {
                let relativePath = original.artworkRelativePath,
                !relativePath.isEmpty {
                 let remoteArtworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
-                if case .hotd0g = self.transportMode {
-                    artworkUploadFailed = (try? Hotd0gFileAccess().atomicallyReplaceFile(data: artworkData, at: remoteArtworkPath)) == nil
-                } else {
-                    var afc: AfcClientHandle?
-                    self.connectAfcClient(&afc)
-                    if let afc {
-                        artworkUploadFailed = !self.replaceRemoteFileAtomically(artworkData, remotePath: remoteArtworkPath, afc: afc)
-                        afc_client_free(afc)
-                    } else {
-                        artworkUploadFailed = true
-                    }
-                }
+                artworkUploadFailed = (try? Hotd0gFileAccess().atomicallyReplaceFile(data: artworkData, at: remoteArtworkPath)) == nil
             }
 
             guard self.commitStagedMediaLibrary(localDbURL: context.dbURL) else {
@@ -631,30 +620,12 @@ extension DeviceManager {
             var artworkUploadFailureCount = 0
             if let artworkData, !artworkData.isEmpty {
                 artworkUploadAttempted = true
-                if case .hotd0g = self.transportMode {
-                    let hd = Hotd0gFileAccess()
-                    for original in originals {
-                        guard let relativePath = original.artworkRelativePath, !relativePath.isEmpty else { continue }
-                        let remoteArtworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
-                        if (try? hd.atomicallyReplaceFile(data: artworkData, at: remoteArtworkPath)) == nil {
-                            artworkUploadFailureCount += 1
-                        }
-                    }
-                } else {
-                    var afc: AfcClientHandle?
-                    self.connectAfcClient(&afc)
-                    if let afc {
-                        for original in originals {
-                            guard let relativePath = original.artworkRelativePath, !relativePath.isEmpty else { continue }
-                            let remoteArtworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
-                            if !self.replaceRemoteFileAtomically(artworkData, remotePath: remoteArtworkPath, afc: afc) {
-                                artworkUploadFailureCount += 1
-                            }
-                        }
-                        afc_client_free(afc)
-                    } else {
-                        Logger.shared.log("[DeviceManager] updateExportableSongsMetadata: could not open AFC session to upload artwork")
-                        artworkUploadFailureCount = originals.count
+                let hd = Hotd0gFileAccess()
+                for original in originals {
+                    guard let relativePath = original.artworkRelativePath, !relativePath.isEmpty else { continue }
+                    let remoteArtworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(relativePath)"
+                    if (try? hd.atomicallyReplaceFile(data: artworkData, at: remoteArtworkPath)) == nil {
+                        artworkUploadFailureCount += 1
                     }
                 }
                 if artworkUploadFailureCount > 0 {

@@ -4,14 +4,6 @@ import UniformTypeIdentifiers
 
 // MARK: - Connection
 extension SettingsView {
-    var isPairedOnDevice: Bool {
-        pairingMethodRaw == "onDevice" && manager.hasValidExpectedPairingFile
-    }
-
-    var isPairedWithFile: Bool {
-        pairingMethodRaw != "onDevice" && manager.hasValidExpectedPairingFile
-    }
-
     var connectionSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("CONNECTION")
@@ -22,7 +14,6 @@ extension SettingsView {
 
             VStack(spacing: 0) {
 
-                // Sandbox escape — always available, no user setup needed
                 HStack {
                     Image(systemName: "shield.lefthalf.filled")
                         .font(.body)
@@ -72,45 +63,6 @@ extension SettingsView {
                 }
                 .padding(.vertical, 14)
                 .padding(.horizontal, 16)
-            }
-            .background(Color(.systemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(Color(.systemGray5), lineWidth: 1)
-            )
-        }
-    }
-
-    var shortcutsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("SHORTCUTS")
-                .font(.caption)
-                .fontWeight(.medium)
-                .foregroundColor(.secondary)
-                .tracking(0.5)
-
-            VStack(spacing: 0) {
-                Link(destination: URL(string: "https://www.icloud.com/shortcuts/49de36f87bf44b21a38056d3c33e41fe")!) {
-                    HStack {
-                        Image(systemName: "bolt.fill")
-                            .font(.body)
-                            .foregroundColor(.purple)
-                            .frame(width: 28)
-
-                        Text("Add ByeTunes Shortcut")
-                            .font(.body)
-                            .foregroundColor(.primary)
-
-                        Spacer()
-
-                        Image(systemName: "arrow.up.right")
-                            .font(.caption)
-                            .foregroundColor(Color(.systemGray3))
-                    }
-                    .padding(.vertical, 14)
-                    .padding(.horizontal, 16)
-                }
             }
             .background(Color(.systemBackground))
             .clipShape(RoundedRectangle(cornerRadius: 12))

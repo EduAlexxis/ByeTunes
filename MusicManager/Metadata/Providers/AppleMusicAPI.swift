@@ -264,11 +264,6 @@ actor AppleMusicAPI {
         let digitalMaster: Bool?
     }
 
-    // Apple's /us/song/<id> pages switched from the album-page layout (trackLockup /
-    // containerDetailHeaderLockup) to a dedicated "song detail" layout (songDetailHeader).
-    // fetchSong(id:) has no urlHint, so it always hits this new layout; without parsing it
-    // fetchSongViaPublicPage always returned nil there, silently breaking both the color
-    // repair and the metadata/artwork repair tools (both call fetchSong(id:) directly).
     private struct PublicSongDetailEnvelope: Decodable {
         let data: [PublicSongDetailNode]
     }
@@ -550,7 +545,7 @@ actor AppleMusicAPI {
         let sectionItems = await fetchPublicSearchSection(query: query, title: "Albums")
         guard offset < sectionItems.count else { return [] }
         let slice = sectionItems.dropFirst(offset).prefix(limit)
-        return slice.compactMap { item in
+        let albums: [PublicCatalogAlbum] = slice.compactMap { item in
             guard let id = item.contentDescriptor?.identifiers?.storeAdamID,
                   let url = item.contentDescriptor?.url,
                   let name = item.titleLinks?.first?.title ?? item.title else {
@@ -565,6 +560,11 @@ actor AppleMusicAPI {
                 artwork: mapPublicArtwork(item.artwork?.dictionary)
             )
         }
+        return await preferringMotionArtwork(
+            albums,
+            duplicateKey: { "\(Self.titleKey($0.name))|\(Self.titleKey($0.artistName))" },
+            albumID: { $0.id }
+        )
     }
 
     func searchPlaylistsPublic(query: String, limit: Int = 15, offset: Int = 0) async -> [PublicCatalogPlaylist] {
@@ -846,6 +846,45 @@ actor AppleMusicAPI {
         }
     }
 
+    private var motionArtworkCache: [String: Bool] = [:]
+
+    private func albumHasMotionArtwork(id: String) async -> Bool {
+        if let cached = motionArtworkCache[id] { return cached }
+        let region = UserDefaults.standard.string(forKey: "storeRegion")?.lowercased() ?? "us"
+        guard let url = URL(string: "https://music.apple.com/\(region)/album/\(id)?l=en") else { return false }
+        var request = URLRequest(url: url)
+        request.setValue(browserUserAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await SongMetadataNetworking.data(for: request),
+              let html = String(data: data, encoding: .utf8) else { return false }
+        let hasMotion = html.contains("motionDetailSquare") || html.contains("motionDetailTall")
+        motionArtworkCache[id] = hasMotion
+        return hasMotion
+    }
+
+    private func preferringMotionArtwork<T>(_ items: [T], duplicateKey: (T) -> String, albumID: (T) -> String?) async -> [T] {
+        var groups: [String: [Int]] = [:]
+        for (index, item) in items.enumerated() {
+            groups[duplicateKey(item), default: []].append(index)
+        }
+        var result = items
+        for indices in groups.values where indices.count > 1 {
+            let flags = await withTaskGroup(of: (Int, Bool).self) { group in
+                for index in indices {
+                    let id = albumID(items[index])
+                    group.addTask { (index, id == nil ? false : await self.albumHasMotionArtwork(id: id!)) }
+                }
+                var collected: [Int: Bool] = [:]
+                for await (index, flag) in group { collected[index] = flag }
+                return collected
+            }
+            let ordered = indices.filter { flags[$0] == true } + indices.filter { flags[$0] != true }
+            for (slot, source) in zip(indices, ordered) {
+                result[slot] = items[source]
+            }
+        }
+        return result
+    }
+
     private func fetchPublicCatalogPageNode(urlString: String) async -> PublicAlbumPageNode? {
         guard let url = URL(string: urlString) else { return nil }
 
@@ -877,8 +916,13 @@ actor AppleMusicAPI {
         let hasMore = sectionItems.count > offset + limit
         let page = Array(sectionItems.dropFirst(offset).prefix(limit))
 
-        let lightweightSongs = page.compactMap(mapPublicSearchSong)
-        guard !lightweightSongs.isEmpty else { return ([], false) }
+        let mappedSongs = page.compactMap(mapPublicSearchSong)
+        guard !mappedSongs.isEmpty else { return ([], false) }
+        let lightweightSongs = await preferringMotionArtwork(
+            mappedSongs,
+            duplicateKey: { "\(Self.titleKey($0.attributes.name))|\(Self.titleKey($0.attributes.artistName))" },
+            albumID: { $0.relationships?.albums?.data.first?.id }
+        )
 
         let songs = await withTaskGroup(of: (Int, AppleMusicSong).self) { group in
             for (index, song) in lightweightSongs.enumerated() {

@@ -92,7 +92,7 @@ extension DeviceManager {
                 listResult = result
                 semFiles.signal()
             }
-            guard self.awaitAFCOperation(semFiles, timeoutSeconds: 60, step: "Listing device files") else {
+            guard self.awaitDeviceOperation(semFiles, timeoutSeconds: 60, step: "Listing device files") else {
                 progress("Error: Device connection stalled. Try again.")
                 DispatchQueue.main.async { completion(false) }
                 return
@@ -131,7 +131,7 @@ extension DeviceManager {
                     existingDbData = data
                     semaphoreDownload.signal()
                 }
-                guard self.awaitAFCOperation(semaphoreDownload, timeoutSeconds: 180, step: "Downloading library database") else {
+                guard self.awaitDeviceOperation(semaphoreDownload, timeoutSeconds: 180, step: "Downloading library database") else {
                     progress("Error: Device connection stalled. Try again.")
                     DispatchQueue.main.async { completion(false) }
                     return
@@ -142,7 +142,7 @@ extension DeviceManager {
                     walData = data
                     semWal.signal()
                 }
-                guard self.awaitAFCOperation(semWal, timeoutSeconds: 120, step: "Downloading library WAL") else {
+                guard self.awaitDeviceOperation(semWal, timeoutSeconds: 120, step: "Downloading library WAL") else {
                     progress("Error: Device connection stalled. Try again.")
                     DispatchQueue.main.async { completion(false) }
                     return
@@ -153,7 +153,7 @@ extension DeviceManager {
                     shmData = data
                     semShm.signal()
                 }
-                guard self.awaitAFCOperation(semShm, timeoutSeconds: 120, step: "Downloading library SHM") else {
+                guard self.awaitDeviceOperation(semShm, timeoutSeconds: 120, step: "Downloading library SHM") else {
                     progress("Error: Device connection stalled. Try again.")
                     DispatchQueue.main.async { completion(false) }
                     return
@@ -176,53 +176,19 @@ extension DeviceManager {
             
             progress("Setting up directories...")
             Logger.shared.log("[DeviceManager] Step 2: Setting up directories")
-            var afc: AfcClientHandle?
-            if case .hotd0g = self.transportMode {
-                let hd = Hotd0gFileAccess()
-                for dir in ["/iTunes_Control", "/iTunes_Control/Music", musicDir,
-                            "/iTunes_Control/iTunes", "/iTunes_Control/iTunes/Artwork",
-                            "/iTunes_Control/iTunes/Artwork/Originals",
-                            "/iTunes_Control/iTunes/Artwork/Caches", "/iTunes_Control/Artwork"] {
-                    try? hd.createDirectory(at: dir)
-                }
-            } else {
-                self.connectAfcClient(&afc)
-                guard afc != nil else {
-                    Logger.shared.log("[DeviceManager] ERROR: AFC client is nil")
-                    DispatchQueue.main.async { completion(false) }
-                    return
-                }
-                self.ensureRemoteDirectoryExists("/iTunes_Control", afc: afc)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/Music", afc: afc)
-                self.ensureRemoteDirectoryExists(musicDir, afc: afc)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes", afc: afc)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afc)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afc)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Caches", afc: afc)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/Artwork", afc: afc)
+            let hd = Hotd0gFileAccess()
+            for dir in ["/iTunes_Control", "/iTunes_Control/Music", musicDir,
+                        "/iTunes_Control/iTunes", "/iTunes_Control/iTunes/Artwork",
+                        "/iTunes_Control/iTunes/Artwork/Originals",
+                        "/iTunes_Control/iTunes/Artwork/Caches", "/iTunes_Control/Artwork"] {
+                try? hd.createDirectory(at: dir)
             }
             Logger.shared.log("[DeviceManager] Step 2: Directories created")
 
-            // Clean up AFC when we're done, but only if it was connected
-            func cleanupAfc() { if let afc { afc_client_free(afc) } }
-
             if !hasExistingLibrary {
-                if case .hotd0g = self.transportMode {
-                    let hd = Hotd0gFileAccess()
-                    try? hd.createDirectory(at: musicDir)
-                    try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
-                } else {
-                    var freshAfc: AfcClientHandle?
-                    self.connectAfcClient(&freshAfc)
-                    if freshAfc == nil || !self.reconnectAfcClient(&freshAfc, reason: "fresh library bootstrap") {
-                        Logger.shared.log("[DeviceManager] ERROR: Failed to refresh AFC session for fresh library upload")
-                        DispatchQueue.main.async { completion(false) }
-                        return
-                    }
-                    self.ensureRemoteDirectoryExists(musicDir, afc: freshAfc)
-                    self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: freshAfc)
-                    afc_client_free(freshAfc)
-                }
+                let hd = Hotd0gFileAccess()
+                try? hd.createDirectory(at: musicDir)
+                try? hd.createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
             }
 
             var dbURL: URL
@@ -276,7 +242,7 @@ extension DeviceManager {
             
             
             progress("Uploading songs...")
-            Logger.shared.log("[DeviceManager] Step 4: Uploading \(validSongs.count) audio files (RP Pairing: \(self.requiresRPPairingTunnel))")
+            Logger.shared.log("[DeviceManager] Step 4: Uploading \(validSongs.count) audio files")
 
             var uploadedCount = 0
             var skippedCount = 0
@@ -291,62 +257,28 @@ extension DeviceManager {
                 }
             }
 
-            let shouldUseParallelUploads = toUpload.count >= 4
 
-            if shouldUseParallelUploads {
-                let uploadJobs = toUpload.map { upload in
-                    (
-                        localURL: upload.song.localURL,
-                        remotePath: "\(musicDir)/\(upload.song.remoteFilename)",
-                        label: upload.song.title
-                    )
-                }
-                let uploadResult = self.uploadFilesToDeviceInChunks(
-                    uploadJobs,
-                    progressLabel: "Uploading",
-                    progress: progress
+            let uploadJobs = toUpload.map { upload in
+                (
+                    localURL: upload.song.localURL,
+                    remotePath: "\(musicDir)/\(upload.song.remoteFilename)",
+                    label: upload.song.title
                 )
-                uploadedCount = uploadResult.uploadedCount
+            }
+            let uploadResult = self.uploadFilesToDeviceInChunks(
+                uploadJobs,
+                progressLabel: "Uploading",
+                progress: progress
+            )
+            uploadedCount = uploadResult.uploadedCount
 
-                if !uploadResult.success {
-                    DispatchQueue.main.async { completion(false) }
-                    return
-                }
-            } else {
-                for (_, song) in toUpload {
-                    progress("Uploading \(uploadedCount + 1)/\(toUpload.count): \(song.title)")
-                    let remotePath = "\(musicDir)/\(song.remoteFilename)"
-                    if case .hotd0g = self.transportMode {
-                        let hd = Hotd0gFileAccess()
-                        let needsSecurity = song.localURL.startAccessingSecurityScopedResource()
-                        if let data = try? Data(contentsOf: song.localURL) {
-                            if (try? hd.writeFile(data: data, to: remotePath)) != nil {
-                                uploadedCount += 1
-                                continue
-                            }
-                        }
-                        if needsSecurity { song.localURL.stopAccessingSecurityScopedResource() }
-                        Logger.shared.log("[DeviceManager] ERROR: hotd0g upload failed for \(song.title)")
-                        DispatchQueue.main.async { completion(false) }
-                        return
-                    }
-                    guard self.uploadFileToDeviceWithReconnect(localURL: song.localURL, remotePath: remotePath, afc: &afc, verify: false) else {
-                        Logger.shared.log("[DeviceManager] ERROR: Failed to upload \(song.title)")
-                        DispatchQueue.main.async { completion(false) }
-                        return
-                    }
-                    uploadedCount += 1
-                }
+            if !uploadResult.success {
+                DispatchQueue.main.async { completion(false) }
+                return
             }
 
-            // Ensure directories exist (hotd0g-aware)
-            if case .hotd0g = self.transportMode {
-                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork")
-                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
-            } else {
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afc)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afc)
-            }
+            try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork")
+            try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
 
             let artworkMap = Dictionary(uniqueKeysWithValues: artworkInfo.map { ($0.itemPid, $0) })
             var artworkUploads: [(data: Data, remotePath: String, label: String)] = []
@@ -363,39 +295,17 @@ extension DeviceManager {
                 let artworkDir = "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)"
                 let artworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(artworkRelativePath)"
 
-                if case .hotd0g = self.transportMode {
-                    try? Hotd0gFileAccess().createDirectory(at: artworkDir)
-                } else {
-                    self.ensureRemoteDirectoryExists(artworkDir, afc: afc)
-                }
+                try? Hotd0gFileAccess().createDirectory(at: artworkDir)
                 artworkUploads.append((data: artworkData, remotePath: artworkPath, label: song.title))
             }
 
-            if artworkUploads.count >= 4 {
-                let artworkUploadResult = self.uploadDataToDeviceInChunks(
-                    artworkUploads,
-                    progressLabel: "Uploading artwork",
-                    progress: progress
-                )
-                if !artworkUploadResult.success {
-                    Logger.shared.log("[DeviceManager] WARNING: Some artwork uploads failed during parallel transfer")
-                }
-            } else {
-                for artworkUpload in artworkUploads {
-                    if case .hotd0g = self.transportMode {
-                        if (try? Hotd0gFileAccess().writeFile(data: artworkUpload.data, to: artworkUpload.remotePath)) != nil {
-                            Logger.shared.log("[DeviceManager] Artwork uploaded (hotd0g): \(artworkUpload.remotePath)")
-                        } else {
-                            Logger.shared.log("[DeviceManager] WARNING: Artwork upload failed for: \(artworkUpload.label)")
-                        }
-                    } else {
-                        if self.uploadDataToDeviceWithReconnect(artworkUpload.data, remotePath: artworkUpload.remotePath, afc: &afc, verify: false) {
-                            Logger.shared.log("[DeviceManager] Artwork uploaded: \(artworkUpload.remotePath)")
-                        } else {
-                            Logger.shared.log("[DeviceManager] WARNING: Artwork upload failed for: \(artworkUpload.label)")
-                        }
-                    }
-                }
+            let artworkUploadResult = self.uploadDataToDeviceInChunks(
+                artworkUploads,
+                progressLabel: "Uploading artwork",
+                progress: progress
+            )
+            if !artworkUploadResult.success {
+                Logger.shared.log("[DeviceManager] WARNING: Some artwork uploads failed during parallel transfer")
             }
 
             Logger.shared.log("[DeviceManager] Uploaded: \(uploadedCount), Skipped: \(skippedCount)")
@@ -422,17 +332,13 @@ extension DeviceManager {
             let walPath = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal"
 
             var dbUploadSuccess = false
-            if case .hotd0g = self.transportMode {
-                do {
-                    let data = try Data(contentsOf: dbURL)
-                    try Hotd0gFileAccess().writeFile(data: data, to: tempDBPath)
-                    Logger.shared.log("[DeviceManager] Uploaded \(data.count) bytes to \(tempDBPath) (hotd0g)")
-                    dbUploadSuccess = true
-                } catch {
-                    Logger.shared.log("[DeviceManager] hotd0g db upload failed: \(error)")
-                }
-            } else {
-                dbUploadSuccess = self.uploadFileToDeviceWithReconnect(localURL: dbURL, remotePath: tempDBPath, afc: &afc)
+            do {
+                let data = try Data(contentsOf: dbURL)
+                try Hotd0gFileAccess().writeFile(data: data, to: tempDBPath)
+                Logger.shared.log("[DeviceManager] Uploaded \(data.count) bytes to \(tempDBPath) (hotd0g)")
+                dbUploadSuccess = true
+            } catch {
+                Logger.shared.log("[DeviceManager] hotd0g db upload failed: \(error)")
             }
 
             if !dbUploadSuccess {
@@ -446,7 +352,6 @@ extension DeviceManager {
                 finalDBPath: finalDBPath,
                 shmPath: shmPath,
                 walPath: walPath,
-                afc: afc,
                 logContext: "[DeviceManager]"
             ) else {
                 DispatchQueue.main.async { completion(false) }
@@ -539,7 +444,7 @@ extension DeviceManager {
                 listResult = result
                 semFiles.signal()
             }
-            guard self.awaitAFCOperation(semFiles, timeoutSeconds: 60, step: "Listing device files (playlist)") else {
+            guard self.awaitDeviceOperation(semFiles, timeoutSeconds: 60, step: "Listing device files (playlist)") else {
                 progress("Error: Device connection stalled. Try again.")
                 DispatchQueue.main.async { completion(false) }
                 return
@@ -570,7 +475,7 @@ extension DeviceManager {
                 existingDbData = data
                 semaphoreDownload.signal()
             }
-            guard self.awaitAFCOperation(semaphoreDownload, timeoutSeconds: 180, step: "Downloading library database (playlist)") else {
+            guard self.awaitDeviceOperation(semaphoreDownload, timeoutSeconds: 180, step: "Downloading library database (playlist)") else {
                 progress("Error: Device connection stalled. Try again.")
                 DispatchQueue.main.async { completion(false) }
                 return
@@ -582,7 +487,7 @@ extension DeviceManager {
                 walData = data
                 semWal.signal()
             }
-            guard self.awaitAFCOperation(semWal, timeoutSeconds: 120, step: "Downloading library WAL (playlist)") else {
+            guard self.awaitDeviceOperation(semWal, timeoutSeconds: 120, step: "Downloading library WAL (playlist)") else {
                 progress("Error: Device connection stalled. Try again.")
                 DispatchQueue.main.async { completion(false) }
                 return
@@ -593,7 +498,7 @@ extension DeviceManager {
                 shmData = data
                 semShm.signal()
             }
-            guard self.awaitAFCOperation(semShm, timeoutSeconds: 120, step: "Downloading library SHM (playlist)") else {
+            guard self.awaitDeviceOperation(semShm, timeoutSeconds: 120, step: "Downloading library SHM (playlist)") else {
                 progress("Error: Device connection stalled. Try again.")
                 DispatchQueue.main.async { completion(false) }
                 return
@@ -605,16 +510,8 @@ extension DeviceManager {
             )
             
             
-            var afc: AfcClientHandle?
-            self.connectAfcClient(&afc)
-            if afc != nil {
-                
-                
-                
-                self.ensureRemoteDirectoryExists(musicDir, afc: afc)
-                self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afc)
-                afc_client_free(afc)
-            }
+            try? Hotd0gFileAccess().createDirectory(at: musicDir)
+            try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
             
             
             var dbURL: URL
@@ -674,69 +571,31 @@ extension DeviceManager {
             var uploadedCount = 0
 
             let songsToUpload = validSongs.filter { !existingFiles.contains($0.remoteFilename) }
-            let shouldUseParallelUploads = songsToUpload.count >= 4
 
-            if shouldUseParallelUploads {
-                let uploadJobs = songsToUpload.map { song in
-                    (
-                        localURL: song.localURL,
-                        remotePath: "\(musicDir)/\(song.remoteFilename)",
-                        label: song.title
-                    )
-                }
-                let uploadResult = self.uploadFilesToDeviceInChunks(
-                    uploadJobs,
-                    progressLabel: "Uploading",
-                    progress: progress
+            let uploadJobs = songsToUpload.map { song in
+                (
+                    localURL: song.localURL,
+                    remotePath: "\(musicDir)/\(song.remoteFilename)",
+                    label: song.title
                 )
-                uploadedCount = uploadResult.uploadedCount
+            }
+            let uploadResult = self.uploadFilesToDeviceInChunks(
+                uploadJobs,
+                progressLabel: "Uploading",
+                progress: progress
+            )
+            uploadedCount = uploadResult.uploadedCount
 
-                if !uploadResult.success {
-                    DispatchQueue.main.async { completion(false) }
-                    return
-                }
-            } else {
-                for (index, song) in songsToUpload.enumerated() {
-                    progress("Uploading \(index + 1)/\(songsToUpload.count): \(song.title)")
-
-                    let semaphore = DispatchSemaphore(value: 0)
-                    var uploadSuccess = false
-                    let remotePath = "\(musicDir)/\(song.remoteFilename)"
-
-                    self.uploadFileToDevice(localURL: song.localURL, remotePath: remotePath) { success in
-                        uploadSuccess = success
-                        semaphore.signal()
-                    }
-                    semaphore.waitForTransfer()
-
-                    if !uploadSuccess {
-                        Logger.shared.log("[DeviceManager] ERROR: Failed to upload \(song.title)")
-                        DispatchQueue.main.async { completion(false) }
-                        return
-                    }
-                    uploadedCount += 1
-                }
+            if !uploadResult.success {
+                DispatchQueue.main.async { completion(false) }
+                return
             }
             
             
 
             var artworkUploads: [(data: Data, remotePath: String, label: String)] = []
-            let isHotd0gArtwork: Bool
-            if case .hotd0g = self.transportMode {
-                isHotd0gArtwork = true
-                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork")
-                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
-            } else {
-                isHotd0gArtwork = false
-            }
-            var afcArtwork: AfcClientHandle?
-            if !isHotd0gArtwork {
-                self.connectAfcClient(&afcArtwork)
-                if afcArtwork != nil {
-                    self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork", afc: afcArtwork)
-                    self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals", afc: afcArtwork)
-                }
-            }
+            try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork")
+            try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals")
 
             var artworkIndex = 0
             for song in validSongs {
@@ -747,52 +606,21 @@ extension DeviceManager {
                 let artworkRelativePath = info.artworkHash
                 let folderName = artworkRelativePath.components(separatedBy: "/").first ?? "00"
                 let artworkPath = "/iTunes_Control/iTunes/Artwork/Originals/\(artworkRelativePath)"
-                if isHotd0gArtwork {
-                    try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)")
-                } else if afcArtwork != nil {
-                    self.ensureRemoteDirectoryExists("/iTunes_Control/iTunes/Artwork/Originals/\(folderName)", afc: afcArtwork)
-                }
+                try? Hotd0gFileAccess().createDirectory(at: "/iTunes_Control/iTunes/Artwork/Originals/\(folderName)")
                 artworkUploads.append((data: artworkData, remotePath: artworkPath, label: song.title))
                 artworkIndex += 1
             }
 
-            if let afcArtwork {
-                afc_client_free(afcArtwork)
+            let artworkUploadResult = self.uploadDataToDeviceInChunks(
+                artworkUploads,
+                progressLabel: "Uploading artwork",
+                progress: progress
+            )
+            if !artworkUploadResult.success {
+                Logger.shared.log("[DeviceManager] WARNING: Some playlist artwork uploads failed during parallel transfer")
             }
 
-            if artworkUploads.count >= 4 {
-                let artworkUploadResult = self.uploadDataToDeviceInChunks(
-                    artworkUploads,
-                    progressLabel: "Uploading artwork",
-                    progress: progress
-                )
-                if !artworkUploadResult.success {
-                    Logger.shared.log("[DeviceManager] WARNING: Some playlist artwork uploads failed during parallel transfer")
-                }
-            } else if isHotd0gArtwork {
-                for artworkUpload in artworkUploads {
-                    if (try? Hotd0gFileAccess().writeFile(data: artworkUpload.data, to: artworkUpload.remotePath)) != nil {
-                        Logger.shared.log("[DeviceManager] Artwork uploaded (hotd0g): \(artworkUpload.remotePath)")
-                    } else {
-                        Logger.shared.log("[DeviceManager] WARNING: Artwork upload failed for: \(artworkUpload.label)")
-                    }
-                }
-            } else {
-                var afcArtworkSequential: AfcClientHandle?
-                self.connectAfcClient(&afcArtworkSequential)
-                for artworkUpload in artworkUploads {
-                    if self.uploadDataToDeviceWithReconnect(artworkUpload.data, remotePath: artworkUpload.remotePath, afc: &afcArtworkSequential, verify: false) {
-                        Logger.shared.log("[DeviceManager] Artwork uploaded: \(artworkUpload.remotePath)")
-                    } else {
-                        Logger.shared.log("[DeviceManager] WARNING: Artwork upload failed for: \(artworkUpload.label)")
-                    }
-                }
-                if let afcArtworkSequential {
-                    afc_client_free(afcArtworkSequential)
-                }
-            }
 
-            
             progress("Repairing alphabetical order...")
             guard self.repairAlphabeticalOrderingInLocalDatabase(dbURL, logContext: "[DeviceManager] Playlist injection") else {
                 progress("Error: Could not repair alphabetical order.")
@@ -810,22 +638,13 @@ extension DeviceManager {
             
             
             var dbUploadSuccess = false
-            if case .hotd0g = self.transportMode {
-                do {
-                    let data = try Data(contentsOf: dbURL)
-                    try Hotd0gFileAccess().writeFile(data: data, to: tempDBPath)
-                    Logger.shared.log("[DeviceManager] Uploaded \(data.count) bytes to \(tempDBPath) (hotd0g)")
-                    dbUploadSuccess = true
-                } catch {
-                    Logger.shared.log("[DeviceManager] hotd0g db upload failed: \(error)")
-                }
-            } else {
-                let semUploadDB = DispatchSemaphore(value: 0)
-                self.uploadFileToDevice(localURL: dbURL, remotePath: tempDBPath) { success in
-                    dbUploadSuccess = success
-                    semUploadDB.signal()
-                }
-                semUploadDB.waitForTransfer()
+            do {
+                let data = try Data(contentsOf: dbURL)
+                try Hotd0gFileAccess().writeFile(data: data, to: tempDBPath)
+                Logger.shared.log("[DeviceManager] Uploaded \(data.count) bytes to \(tempDBPath) (hotd0g)")
+                dbUploadSuccess = true
+            } catch {
+                Logger.shared.log("[DeviceManager] hotd0g db upload failed: \(error)")
             }
             
             if !dbUploadSuccess {
@@ -835,38 +654,15 @@ extension DeviceManager {
             }
             
             
-            if case .hotd0g = self.transportMode {
-                guard self.replaceRemoteMediaLibrary(
-                    tempDBPath: tempDBPath,
-                    finalDBPath: finalDBPath,
-                    shmPath: shmPath,
-                    walPath: walPath,
-                    logContext: "[DeviceManager]"
-                ) else {
-                    DispatchQueue.main.async { completion(false) }
-                    return
-                }
-            } else {
-                var afcSwap: AfcClientHandle?
-                self.connectAfcClient(&afcSwap)
-                guard afcSwap != nil else {
-                    Logger.shared.log("[DeviceManager] ERROR: Failed to connect AFC for atomic swap")
-                    DispatchQueue.main.async { completion(false) }
-                    return
-                }
-                guard let afcSwapHandle = afcSwap, self.replaceRemoteMediaLibrary(
-                    tempDBPath: tempDBPath,
-                    finalDBPath: finalDBPath,
-                    shmPath: shmPath,
-                    walPath: walPath,
-                    afc: afcSwapHandle,
-                    logContext: "[DeviceManager]"
-                ) else {
-                    afc_client_free(afcSwap)
-                    DispatchQueue.main.async { completion(false) }
-                    return
-                }
-                afc_client_free(afcSwap)
+            guard self.replaceRemoteMediaLibrary(
+                tempDBPath: tempDBPath,
+                finalDBPath: finalDBPath,
+                shmPath: shmPath,
+                walPath: walPath,
+                logContext: "[DeviceManager]"
+            ) else {
+                DispatchQueue.main.async { completion(false) }
+                return
             }
             
             Logger.shared.log("[DeviceManager] Database swapped successfully.")

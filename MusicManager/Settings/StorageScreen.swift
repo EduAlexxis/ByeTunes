@@ -48,7 +48,7 @@ struct StorageScreen: View {
             Category(id: "artwork", title: "Queue Artwork", subtitle: "Full-size artwork for queued songs", icon: "photo", color: .yellow, bytes: breakdown.artwork, target: .artwork),
             Category(id: "kept", title: "Kept Downloads", subtitle: "Songs saved by the downloader", icon: "arrow.down.circle", color: .green, bytes: breakdown.kept, target: .kept),
             Category(id: "backups", title: "Backups & Snapshots", subtitle: "Saved library backups and restore points", icon: "clock.arrow.circlepath", color: .blue, bytes: breakdown.backups, target: .backups),
-            Category(id: "other", title: "Other", subtitle: "Pairing file, logs and settings", icon: "gearshape", color: Color(.systemGray2), bytes: breakdown.other)
+            Category(id: "other", title: "Other", subtitle: "Logs and settings", icon: "gearshape", color: Color(.systemGray2), bytes: breakdown.other)
         ]
     }
 

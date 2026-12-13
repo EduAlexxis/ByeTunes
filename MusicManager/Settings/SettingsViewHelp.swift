@@ -14,11 +14,10 @@ extension SettingsView {
             VStack(spacing: 0) {
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("1. Ensure you are connected to your Local Tunnel VPN (e.g., StosVPN, LocalDev VPN).")
-                        Text("2. If connected after opening the app, press 'Retry' next to the 'Connecting' status.")
-                        Text("3. Go to the Music tab.")
-                        Text("4. Tap 'Add Songs' to select your audio files.")
-                        Text("5. Tap 'Inject to Device' to sync them to your library.")
+                        Text("1. Wait for the Sandbox Escape to show Active in Settings.")
+                        Text("2. Go to the Music tab.")
+                        Text("3. Tap 'Add Songs' to select your audio files.")
+                        Text("4. Tap 'Inject to Device' to sync them to your library.")
                     }
                     .font(.callout)
                     .foregroundColor(.secondary)

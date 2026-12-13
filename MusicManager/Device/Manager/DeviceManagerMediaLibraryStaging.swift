@@ -127,16 +127,7 @@ extension DeviceManager {
 
         guard uploaded else { return false }
 
-        if case .hotd0g = transportMode {
-            return replaceRemoteMediaLibrary(tempDBPath: tempDBPath, logContext: "[DeviceManager]")
-        }
-
-        var afc: AfcClientHandle?
-        self.connectAfcClient(&afc)
-        guard let afc else { return false }
-        defer { afc_client_free(afc) }
-
-        return replaceRemoteMediaLibrary(tempDBPath: tempDBPath, afc: afc, logContext: "[DeviceManager]")
+        return replaceRemoteMediaLibrary(tempDBPath: tempDBPath, logContext: "[DeviceManager]")
     }
 
     func replaceRemoteMediaLibrary(
@@ -144,64 +135,15 @@ extension DeviceManager {
         finalDBPath: String = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb",
         shmPath: String = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-shm",
         walPath: String = "/iTunes_Control/iTunes/MediaLibrary.sqlitedb-wal",
-        afc: AfcClientHandle? = nil,
         logContext: String
     ) -> Bool {
-        // In hotd0g mode, use POSIX file operations directly
-        if case .hotd0g = transportMode {
-            return replaceRemoteMediaLibraryHotd0g(
-                tempDBPath: tempDBPath,
-                finalDBPath: finalDBPath,
-                shmPath: shmPath,
-                walPath: walPath,
-                logContext: logContext
-            )
-        }
-        guard let afc else {
-            Logger.shared.log("\(logContext) ERROR: AFC handle is nil")
-            return false
-        }
-
-        let backupDBPath = finalDBPath + ".backup"
-
-        _ = afc_remove_path(afc, shmPath)
-        _ = afc_remove_path(afc, walPath)
-        _ = afc_remove_path(afc, backupDBPath)
-
-        var info = AfcFileInfo()
-        let hasExistingFinal = afc_get_file_info(afc, finalDBPath, &info) == nil
-        if hasExistingFinal {
-            afc_file_info_free(&info)
-        }
-
-        if hasExistingFinal {
-            let backupRenameErr = afc_rename_path(afc, finalDBPath, backupDBPath)
-            if backupRenameErr != nil {
-                Logger.shared.log("\(logContext) ERROR: Failed to move current database aside for protected swap")
-                _ = afc_remove_path(afc, tempDBPath)
-                return false
-            }
-        }
-
-        let renameErr = afc_rename_path(afc, tempDBPath, finalDBPath)
-        if renameErr == nil {
-            if hasExistingFinal {
-                _ = afc_remove_path(afc, backupDBPath)
-            }
-            return true
-        }
-
-        Logger.shared.log("\(logContext) ERROR: Failed to activate staged database")
-        if hasExistingFinal {
-            let restoreErr = afc_rename_path(afc, backupDBPath, finalDBPath)
-            if restoreErr == nil {
-                Logger.shared.log("\(logContext) Restored previous database after swap failure")
-            } else {
-                Logger.shared.log("\(logContext) ERROR: Failed to restore previous database after swap failure")
-            }
-        }
-        _ = afc_remove_path(afc, tempDBPath)
-        return false
+        return replaceRemoteMediaLibraryHotd0g(
+            tempDBPath: tempDBPath,
+            finalDBPath: finalDBPath,
+            shmPath: shmPath,
+            walPath: walPath,
+            logContext: logContext
+        )
     }
 
     private func replaceRemoteMediaLibraryHotd0g(
@@ -218,7 +160,6 @@ extension DeviceManager {
         let resolvedWal = resolveITunesControlPath(walPath)
         let backupPath = resolvedFinal + ".backup"
 
-        // Clean up stale files
         try? hd.removeItem(at: resolvedShm)
         try? hd.removeItem(at: resolvedWal)
         try? hd.removeItem(at: backupPath)
@@ -411,61 +352,23 @@ extension DeviceManager {
 
     func cleanUpOrphanedFiles(validFilenames: Set<String>, musicDir: String, completion: @escaping (Int) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            if case .hotd0g = self.transportMode {
-                let hd = Hotd0gFileAccess()
-                guard let entries = try? hd.listDirectory(at: musicDir) else {
-                    Logger.shared.log("[DeviceManager] GC: Failed to list \(musicDir) (hotd0g)")
-                    completion(0)
-                    return
-                }
-                var deletedCount = 0
-                for filename in entries {
-                    guard !validFilenames.contains(filename) else { continue }
-                    let path = "\(musicDir)/\(filename)"
-                    Logger.shared.log("[DeviceManager] GC: Deleting orphan -> \(filename)")
-                    if (try? hd.removeItem(at: path)) != nil {
-                        deletedCount += 1
-                    }
-                }
-                completion(deletedCount)
-                return
-            }
-
-            var afc: AfcClientHandle?
-            self.connectAfcClient(&afc)
-
-            guard afc != nil else {
-                Logger.shared.log("[DeviceManager] GC: Failed to connect AFC")
+            let hd = Hotd0gFileAccess()
+            guard let entries = try? hd.listDirectory(at: musicDir) else {
+                Logger.shared.log("[DeviceManager] GC: Failed to list \(musicDir) (hotd0g)")
                 completion(0)
                 return
             }
-
-            var entries: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
-            var count: Int = 0
-
-            let err = afc_list_directory(afc, musicDir, &entries, &count)
-
             var deletedCount = 0
-
-            if err == nil, let list = entries {
-                for i in 0..<count {
-                    if let ptr = list[i] {
-                        let filename = String(cString: ptr)
-                        if filename != "." && filename != ".." {
-                            if !validFilenames.contains(filename) {
-                                let path = "\(musicDir)/\(filename)"
-                                Logger.shared.log("[DeviceManager] GC: Deleting orphan -> \(filename)")
-                                afc_remove_path(afc, path)
-                                deletedCount += 1
-                            }
-                        }
-                    }
+            for filename in entries {
+                guard !validFilenames.contains(filename) else { continue }
+                let path = "\(musicDir)/\(filename)"
+                Logger.shared.log("[DeviceManager] GC: Deleting orphan -> \(filename)")
+                if (try? hd.removeItem(at: path)) != nil {
+                    deletedCount += 1
                 }
-                free(entries)
             }
-
-            afc_client_free(afc)
             completion(deletedCount)
+            return
         }
     }
     

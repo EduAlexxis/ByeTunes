@@ -931,11 +931,6 @@ struct ManageBackupsView: View {
                     Text(snapshotProgressTitle)
                         .font(.headline)
                         .foregroundColor(.primary)
-
-                    Text("Hang tight, this could take some time.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .multilineTextAlignment(.center)
                 }
 
                 VStack(spacing: 10) {

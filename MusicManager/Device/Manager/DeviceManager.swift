@@ -8,43 +8,9 @@ import SQLite3
 let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
 
-typealias IdevicePairingFile = OpaquePointer
-typealias IdeviceProviderHandle = OpaquePointer
-typealias HeartbeatClientHandle = OpaquePointer
-typealias AfcClientHandle = OpaquePointer
-typealias AfcFileHandle = OpaquePointer
-typealias LockdowndClientHandle = OpaquePointer
-typealias NotificationProxyClientHandle = OpaquePointer
-typealias CoreDeviceProxyHandle = OpaquePointer
-typealias AdapterHandle = OpaquePointer
-typealias ReadWriteOpaqueHandle = OpaquePointer
-typealias RsdHandshakeHandle = OpaquePointer
-typealias AppServiceHandle = OpaquePointer
-typealias RpPairingFileHandle = OpaquePointer
-
-typealias IdeviceErrorCode = UnsafeMutablePointer<IdeviceFfiError>?
 typealias SnapshotProgressHandler = (String, Double?) -> Void
 
-let IdeviceSuccess: IdeviceErrorCode = nil
-
-enum PairingFileImportError: LocalizedError {
-    case invalidFileType(expected: String)
-    case wrongFormatForOSVersion(expected: String, detectedOther: String)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidFileType(let expected):
-            return "That file is not a valid \(expected). Make sure you exported it correctly and try again."
-        case .wrongFormatForOSVersion(let expected, let detectedOther):
-            return "This looks like a \(detectedOther), but your iPhone's current iOS version needs a \(expected) instead. Export the correct file type and try again."
-        }
-    }
-}
-
-
 let BUILD_VERSION = "v3.0"
-let DEVICE_HOST = "10.7.0.1"
-let RP_PAIRING_PORT: UInt16 = 49152
 
 extension FileManager {
     nonisolated func createDirectoryLogged(at url: URL) {
@@ -66,41 +32,8 @@ extension DispatchSemaphore {
 
 class DeviceManager: ObservableObject {
 
-    /// Which file access transport to use.
-    enum TransportMode {
-        /// Legacy loopback VPN + AFC (requires LocalDevVPN)
-        case afc
-        /// hotd0g sandbox escape (iOS 15.0–27.3, no VPN needed)
-        case hotd0g
-    }
-
-    /// The active transport mode. Override by setting before connecting.
-    var transportMode: TransportMode {
-        get {
-            if !_transportModeSet {
-                // Auto-select: hotd0g for supported OS, AFC otherwise
-                let v = ProcessInfo.processInfo.operatingSystemVersion
-                if v.majorVersion >= 17 && v.majorVersion <= 27 {
-                    return .hotd0g
-                }
-            }
-            return _transportMode
-        }
-        set {
-            _transportMode = newValue
-            _transportModeSet = true
-        }
-    }
-    private var _transportMode: TransportMode = .afc
-    private var _transportModeSet = false
-
-    /// Returns the active file access implementation based on transportMode.
     var fileAccess: DeviceFileAccess {
-        if case .hotd0g = transportMode {
-            return Hotd0gFileAccess()
-        }
-        // Legacy AFC — we store a reference to the DM's extension methods
-        return AfcFileAccess(deviceManager: self)
+        return Hotd0gFileAccess()
     }
 
     // MARK: - Nested Types
@@ -204,16 +137,9 @@ class DeviceManager: ObservableObject {
     @Published var playlistDescriptions: [Int64: String] = [:]
     @Published var nativeSmartPlaylists: [NativeSmartPlaylist] = []
     @Published var connectionStatus: String = "Disconnected"
+    @Published var entitlementAlertMessage: String?
     @Published var musicKillConfirmation: MusicKillConfirmationRequest?
-    @Published var hasValidExpectedPairingFile: Bool = false
-    var provider: IdeviceProviderHandle?
-    var rpAdapter: AdapterHandle?
-    var rpHandshake: RsdHandshakeHandle?
     var heartbeatThread: Thread?
-    var heartbeatSessionID: UInt64 = 0
-    var isReconnecting = false
-    var pendingReconnectCompletions: [(Bool) -> Void] = []
-    let reconnectCoordinationLock = NSLock()
     nonisolated(unsafe) private var currentRepairOperationToken: UUID?
     nonisolated private let repairTokenLock = NSLock()
 
@@ -241,7 +167,6 @@ class DeviceManager: ObservableObject {
     var lastHeartbeatAttemptStartedAt: Date = .distantPast
     let autoReconnectCheckInterval: TimeInterval = 2
     let staleHeartbeatAttemptInterval: TimeInterval = 6
-    let heartbeatEstablishTimeout: TimeInterval = 20
     
     var lastLoggedStatus: [String: String] = [:]
     
@@ -273,64 +198,18 @@ class DeviceManager: ObservableObject {
         return collapsed.isEmpty ? "Exported Song" : collapsed
     }
     
-    // MARK: - Pairing Files
-    var pairingFile: URL {
-        regularPairingFile
-    }
-
-    var regularPairingFile: URL {
-        let base: URL
-        if let containerURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroupID) {
-            base = containerURL
-        } else {
-            base = URL.documentsDirectory
-        }
-        return base.appendingPathComponent("pairing file").appendingPathComponent("pairingFile.plist")
-    }
-
-    var rpPairingFile: URL {
-        regularPairingFile.deletingLastPathComponent().appendingPathComponent("rpPairingFile.plist")
-    }
-
-    var expectedPairingFile: URL {
-        requiresRPPairingTunnel ? rpPairingFile : regularPairingFile
-    }
-    
-    
     static var sharedContainerURL: URL? {
         return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)
     }
 
-    var requiresRPPairingTunnel: Bool {
+    var supportsIOS26ArtworkRepair: Bool {
         let version = ProcessInfo.processInfo.operatingSystemVersion
         if version.majorVersion > 26 { return true }
         return version.majorVersion == 26 && version.minorVersion >= 4
     }
 
-    var expectedPairingFileDescription: String {
-        requiresRPPairingTunnel ? "RP pairing file" : "pairing file"
-    }
-
-    var expectedPairingFileTitle: String {
-        requiresRPPairingTunnel ? "RP Pairing File" : "Pairing File"
-    }
-
-    var shouldPromptForRPPairingUpgrade: Bool {
-        requiresRPPairingTunnel && !hasValidExpectedPairingFile && validateLockdownPairingFile(at: regularPairingFile)
-    }
-
-    var supportsIOS26ArtworkRepair: Bool {
-        requiresRPPairingTunnel
-    }
-
     var hasActiveTransport: Bool {
-        if case .hotd0g = transportMode {
-            return Hotd0gService.shared.isConnected
-        }
-        if requiresRPPairingTunnel {
-            return rpAdapter != nil && rpHandshake != nil
-        }
-        return provider != nil
+        return Hotd0gService.shared.isConnected
     }
     
     // MARK: - Snapshot Storage
@@ -426,21 +305,6 @@ class DeviceManager: ObservableObject {
         Logger.shared.log("[DeviceManager] BUILD VERSION: \(BUILD_VERSION)")
         Logger.shared.log("===========================================")
         Logger.shared.log("[DeviceManager] Initializing...")
-        let logPath = FileManager.default.temporaryDirectory.appendingPathComponent("idevice-logs.txt").path
-        let cString = strdup(logPath)
-        defer { free(cString) }
-        idevice_init_logger(Info, Disabled, cString)
-        
-        let folderPath = self.regularPairingFile.deletingLastPathComponent()
-        do {
-            if !FileManager.default.fileExists(atPath: folderPath.path) {
-                try FileManager.default.createDirectory(at: folderPath, withIntermediateDirectories: true)
-                Logger.shared.log("[DeviceManager] Created pairing file directory at: \(folderPath.path)")
-            }
-        } catch {
-            Logger.shared.log("[DeviceManager] Error creating pairing directory: \(error)")
-        }
-        refreshExpectedPairingFileState()
         installAutoReconnectWatcher()
     }
 
@@ -454,14 +318,6 @@ class DeviceManager: ObservableObject {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             guard UIApplication.shared.applicationState == .active, !self.pauseAutoReconnect else { return }
-
-            if case .afc = self.transportMode {
-                self.refreshExpectedPairingFileState()
-                guard self.hasValidExpectedPairingFile else {
-                    self.logOnce("[DeviceManager] Auto-reconnect skipped: pairing file is not valid", key: "auto_reconnect")
-                    return
-                }
-            }
 
             let timeSinceLastAttempt = Date().timeIntervalSince(self.lastHeartbeatAttemptStartedAt)
             let connectingIsStale =

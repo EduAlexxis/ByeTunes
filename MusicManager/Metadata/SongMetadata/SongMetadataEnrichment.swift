@@ -28,6 +28,12 @@ extension SongMetadata {
                 song = await enrichWithAppleMusicMetadata(song, requireAlbumMatch: true)
             } else {
                 song = await enrichWithExactAppleMusicTrack(song, trackID: sourceTrack.id, urlHint: sourceTrack.sourceURL)
+                if song.storeId == 0, let albumID = sourceTrack.albumIdentifier {
+                    let albumTracks = await AppleMusicAPI.shared.fetchAlbumTracksPublic(id: albumID)
+                    if let entry = albumTracks.first(where: { $0.id == sourceTrack.id }) {
+                        song = await applyAppleMusicMatch(entry, to: song)
+                    }
+                }
                 if song.storeId == 0 {
                     song = await enrichWithAppleMusicMetadata(song, requireAlbumMatch: true)
                 }

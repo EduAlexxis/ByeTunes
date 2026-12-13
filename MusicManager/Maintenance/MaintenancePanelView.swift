@@ -21,11 +21,7 @@ struct MaintenancePanelView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Onboarding") {
-                    Button("Show Onboarding") {
-                        NotificationCenter.default.post(name: NSNotification.Name("ResetOnboardingFlow"), object: nil)
-                        dismiss()
-                    }
+                Section("Tutorial") {
                     Button("Replay Tutorial") {
                         UserDefaults.standard.set(false, forKey: "tutorialComplete")
                         dismiss()
