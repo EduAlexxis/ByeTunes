@@ -19,7 +19,7 @@ enum Hotd0gError: LocalizedError {
         case .notConnected:              return "escape: not connected"
         case .pathNotAccessible(let p):  return "escape: path not accessible — \(p)"
         case .readFailed(let detail):    return "escape: read failed — \(detail)"
-        case .unsupportedOS(let v):      return "escape: iOS \(v) not supported (needs 17.0–27.3)"
+        case .unsupportedOS(let v):      return "escape: iOS \(v) not supported (needs 16.0–27.3)"
         case .noCarrier:                 return "escape: no carrier bookmark configured"
         case .missingSiriEntitlement:
             return "Important: This exploit will NOT work with a free Apple Developer certificate. The com.apple.developer.siri entitlement is required for the XPC connection to com.apple.siri.VoiceShortcuts.xpc. Without it, the connection will be interrupted by the kernel sandbox."
@@ -298,7 +298,9 @@ final class Hotd0gService {
 
     private func isSupportedOS() -> Bool {
         let v = ProcessInfo.processInfo.operatingSystemVersion
-        if v.majorVersion < 17 { return false }
+        // hotd0g bug works from iOS 15.0 up to 27.3 (RC).
+        // ByeTunes itself requires iOS 16+, so floor is 16.
+        if v.majorVersion < 16 { return false }
         if v.majorVersion > 27 { return false }
         if v.majorVersion == 27 && v.minorVersion > 3 { return false }
         return true
