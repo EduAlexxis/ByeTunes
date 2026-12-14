@@ -11,34 +11,35 @@ struct AppUpdateInfo: Identifiable, Equatable {
 
 enum AppUpdateChecker {
     static let currentVersion = AppEdition.version
-    static let repository: String? = nil
+    static let repository: String? = "EduAlexxis/ByeTunes"
+    static let branch = "s0da"
+    static let ipaPath = "IPA/ByeTunes-s0da.ipa"
+    static let lastSeenCommitKey = "s0daLastSeenIPACommitSHA"
 
-    private struct GitHubRelease: Decodable {
-        let tagName: String
-        let name: String?
+    private struct GitHubCommit: Decodable {
+        let sha: String
         let htmlURL: String
-        let assets: [Asset]?
+        let commit: CommitDetail
 
-        struct Asset: Decodable {
-            let name: String
-            let downloadURL: String
+        struct CommitDetail: Decodable {
+            let message: String
+            let author: Author
 
-            enum CodingKeys: String, CodingKey {
-                case name
-                case downloadURL = "browser_download_url"
+            struct Author: Decodable {
+                let date: String
             }
         }
 
         enum CodingKeys: String, CodingKey {
-            case tagName = "tag_name"
-            case name
+            case sha
             case htmlURL = "html_url"
-            case assets
+            case commit
         }
     }
 
     static func checkForUpdate() async throws -> AppUpdateInfo? {
-        guard let repository, let url = URL(string: "https://api.github.com/repos/\(repository)/releases/latest") else { return nil }
+        guard let repository,
+              let url = URL(string: "https://api.github.com/repos/\(repository)/commits?path=\(ipaPath)&sha=\(branch)&per_page=1") else { return nil }
         var request = URLRequest(url: url)
         request.setValue("ByeTunes/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -48,54 +49,38 @@ enum AppUpdateChecker {
             throw URLError(.badServerResponse)
         }
 
-        let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
-        let latestVersion = normalizedVersion(release.tagName)
-        guard isVersion(latestVersion, newerThan: currentVersion),
-              let releaseURL = URL(string: release.htmlURL) else {
+        guard let latest = try JSONDecoder().decode([GitHubCommit].self, from: data).first else {
             return nil
         }
 
-        let ipaURL = release.assets?
-            .first { $0.name.lowercased().hasSuffix(".ipa") }
-            .flatMap { URL(string: $0.downloadURL) }
+        let defaults = UserDefaults.standard
+        let lastSeenSHA = defaults.string(forKey: lastSeenCommitKey)
+        guard let lastSeenSHA, lastSeenSHA != latest.sha else {
+            defaults.set(latest.sha, forKey: lastSeenCommitKey)
+            return nil
+        }
+        defaults.set(latest.sha, forKey: lastSeenCommitKey)
+
+        guard let releaseURL = URL(string: latest.htmlURL),
+              let ipaURL = URL(string: "https://raw.githubusercontent.com/\(repository)/\(branch)/\(ipaPath)") else {
+            return nil
+        }
+
+        let message = latest.commit.message
+            .split(separator: "\n", maxSplits: 1)
+            .first
+            .map(String.init)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let label = message.isEmpty ? "a new build" : message
 
         return AppUpdateInfo(
-            version: latestVersion,
+            version: label,
             releaseURL: releaseURL,
             ipaURL: ipaURL,
-            name: release.name ?? release.tagName
+            name: label
         )
     }
 
-    static func normalizedVersion(_ value: String) -> String {
-        value
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
-    }
-
-    static func isVersion(_ lhs: String, newerThan rhs: String) -> Bool {
-        let left = versionParts(lhs)
-        let right = versionParts(rhs)
-        let count = max(left.count, right.count)
-
-        for index in 0..<count {
-            let l = index < left.count ? left[index] : 0
-            let r = index < right.count ? right[index] : 0
-            if l != r {
-                return l > r
-            }
-        }
-        return false
-    }
-
-    private static func versionParts(_ value: String) -> [Int] {
-        normalizedVersion(value)
-            .split(separator: ".")
-            .map { part in
-                let digits = part.prefix { $0.isNumber }
-                return Int(digits) ?? 0
-            }
-    }
 }
 
 struct ContentView: View {
@@ -712,8 +697,8 @@ private struct AppUpdatePrompt: View {
                         .multilineTextAlignment(.center)
 
                     Text(update.ipaURL != nil
-                         ? "ByeTunes \(update.version) is available. Download it, then pick your installer from the share sheet."
-                         : "ByeTunes \(update.version) is available. Download the latest release from GitHub when you are ready.")
+                         ? "A new ByeTunes build is available (\(update.version)). Download it, then pick your installer from the share sheet."
+                         : "A new ByeTunes build is available (\(update.version)). Download the latest release from GitHub when you are ready.")
                         .font(.body)
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
