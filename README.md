@@ -2,6 +2,8 @@
 
 **[ Download the latest s0da build](https://github.com/EduAlexxis/ByeTunes/raw/s0da/IPA/ByeTunes-s0da.ipa)**
 
+Looking for mainline ByeTunes instead? [Switch to the `main` branch](https://github.com/EduAlexxis/ByeTunes/tree/main).
+
 **Say goodbye to iTunes sync!**
 
 ByeTunes is a native iOS app that lets you inject music (MP3, M4A, FLAC, WAV, Opus) directly into your device's media library, no computer needed. The s0da branch does this through **hotd0g**, a sandbox escape that runs entirely on-device — no VPN, no pairing file, no external library to build. It just talks to the filesystem directly.
