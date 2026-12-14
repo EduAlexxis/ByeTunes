@@ -417,7 +417,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = "$(SRCROOT)/**";
 				INFOPLIST_FILE = MusicManager/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = ByeTunes;
+				INFOPLIST_KEY_CFBundleDisplayName = "ByeTunes s0da";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_NSSupportsLiveActivitiesFrequentUpdates = YES;
@@ -435,7 +435,7 @@
 					"$(PROJECT_DIR)/MusicManager",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.EduAlexxis.MusicManager;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EduAlexxis.MusicManager.s0da;
 				PRODUCT_NAME = ByeTunes;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -463,7 +463,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				HEADER_SEARCH_PATHS = "$(SRCROOT)/**";
 				INFOPLIST_FILE = MusicManager/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = ByeTunes;
+				INFOPLIST_KEY_CFBundleDisplayName = "ByeTunes s0da";
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				INFOPLIST_KEY_NSSupportsLiveActivitiesFrequentUpdates = YES;
@@ -481,7 +481,7 @@
 					"$(PROJECT_DIR)/MusicManager",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.EduAlexxis.MusicManager;
+				PRODUCT_BUNDLE_IDENTIFIER = com.EduAlexxis.MusicManager.s0da;
 				PRODUCT_NAME = ByeTunes;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
