@@ -1,6 +1,6 @@
 # ByeTunes s0da Edition 🎵
 
-**[⬇ Download the latest s0da build](https://github.com/EduAlexxis/ByeTunes/raw/s0da/IPA/ByeTunes-s0da.ipa)**
+**[ Download the latest s0da build](https://github.com/EduAlexxis/ByeTunes/raw/s0da/IPA/ByeTunes-s0da.ipa)**
 
 **Say goodbye to iTunes sync!**
 
