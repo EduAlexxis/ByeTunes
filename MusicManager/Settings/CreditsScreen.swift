@@ -15,7 +15,6 @@ struct CreditsScreen: View {
         Entry(name: "EduAlexxis", role: nil, icon: "person.crop.circle.fill", color: .blue, url: URL(string: "https://github.com/EduAlexxis")),
         Entry(name: "stossy11", role: nil, icon: "person.crop.circle.fill", color: .indigo, url: URL(string: "https://github.com/stossy11")),
         Entry(name: "u/Zephyrax_g14", role: nil, icon: "paintbrush.fill", color: .orange, url: nil),
-        Entry(name: "jkcoxson", role: "idevice", icon: "hammer.fill", color: .gray, url: URL(string: "https://github.com/jkcoxson/idevice")),
         Entry(name: "lostfnm", role: "Discovered the exploit behind hotd0g", icon: "lock.open.fill", color: .red, url: URL(string: "https://github.com/lostfnm/hotd0g")),
         Entry(name: "YangJiiii", role: "blobswap, a simpler re-implementation of hotd0g", icon: "wand.and.stars", color: .teal, url: URL(string: "https://github.com/YangJiiii/blobswap"))
     ]

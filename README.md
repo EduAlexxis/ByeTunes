@@ -1,141 +1,63 @@
-# ByeTunes 🎵
+# ByeTunes s0da Edition 🎵
 
 **Say goodbye to iTunes sync!**
 
-ByeTunes is a native iOS app that lets you inject music (MP3, M4A, FLAC, WAV, Opus) directly into your device's media library, without needing a computer connection for every sync. It communicates directly with the iOS media database, giving you the power to manage your music on your terms.
+ByeTunes is a native iOS app that lets you inject music (MP3, M4A, FLAC, WAV, Opus) directly into your device's media library, no computer needed. The s0da branch does this through **hotd0g**, a sandbox escape that runs entirely on-device — no VPN, no pairing file, no external library to build. It just talks to the filesystem directly.
+
+hotd0g was found by [lostfnm](https://github.com/lostfnm/hotd0g). This branch uses [blobswap](https://github.com/YangJiiii/blobswap) by [YangJiiii](https://github.com/YangJiiii), a cleaner re-implementation of it.
+
+One catch: it needs the `com.apple.developer.siri` entitlement, which only a **paid** Apple Developer account gets. A free/personal team cert won't work, and the app will tell you if it isn't granted.
 
 ## Features
 
--   **Direct Music Injection**: Add songs to your Apple Music library without a PC.
--   **Pair This iPhone** (iOS 27+): Pair the phone with itself, no computer or pairing file needed.
--   **Mobile Data Mode**: Connect and inject without Wi-Fi.
--   **Playlists**: Create and manage playlists, folders, covers and descriptions, and pin playlists, albums and artists to Music.
--   **Smart Playlists**: Real smart playlists that Music keeps up to date by itself, with a rule editor like the one in Music.
--   **On-Device Library**: Browse, sort, filter and delete the songs on your device, with quality badges and library repair tools.
--   **Favorites**: Favorite injected songs from Music, with tools to repair older ones.
--   **Backups & Storage**: Library snapshots and backups, and a storage screen to see what the app uses.
--   **iPhone Duo Support**: Two-pane layouts for wide screens, and Picture in Picture on the inner display.
--   **In-App Updates**: Download new versions inside the app and open them with your installer.
--   (DISABLED FOR NOW) **Ringtone Manager** (iOS 16-18): Inject custom ringtones (`.m4r` and `.mp3` auto-conversion).
+- **Direct Music Injection**: Add songs to your library without a PC.
+- **Playlists**: Create and manage playlists, folders, covers and descriptions, pin playlists/albums/artists to Music.
+- **Smart Playlists**: Real smart playlists that Music keeps up to date, with a rule editor like the one in Music.
+- **On-Device Library**: Browse, sort, filter and delete songs, with quality badges and repair tools.
+- **Favorites**: Favorite injected songs from Music, with repair tools for older ones.
+- **Backups & Storage**: Library snapshots and backups, plus a storage screen to see what the app uses.
+- **iPhone Duo Support**: Two-pane layouts for wide screens, and Picture in Picture on the inner display.
+- **In-App Updates**: Download new versions inside the app and open them with your installer.
 
 ## Compilation Instructions
 
-To build ByeTunes yourself, you'll need a Mac with Xcode.
+You'll need a Mac with Xcode.
 
-### Prerequisites
-
-1.  **Xcode**: Version 15+ recommended.
-2.  **iOS Device**: Running iOS 16.0 or later. Pair This iPhone needs iOS 27 or later.
-
-### External Libraries
-
-ByeTunes relies on `idevice` (a `libimobiledevice` alternative) to talk to the iOS internal file system. **These files are NOT included in this repository** for licensing/size reasons.
-
-To compile the app, you need to obtain these two files and place them in the `MusicManager/` directory:
-
-1.  `libidevice_ffi.a` (Static Library)
-2.  `idevice.h` (Header File)
-
-You can find idevice and compile it from here: [https://github.com/jkcoxson/idevice](https://github.com/jkcoxson/idevice)
-
-*If you don't have these files, the project will not compile.*
+1. **Xcode**: Version 15+.
+2. **A paid Apple Developer account** — required for the `com.apple.developer.siri` entitlement hotd0g needs.
+3. Open `MusicManager.xcodeproj` and build. That's it — no idevice, no Rust, no static libraries to fetch and drop in.
 
 ### Backend Configuration
 
-ByeTunes talks to a backend for downloads and metadata. The app reads the backend address from `MusicManager/Config.plist`, which is not included in this repository.
-
-1.  Copy `Config.example.plist` to `MusicManager/Config.plist`.
-2.  Replace the placeholder value of `ByeTunesApiUrl` with the address of your own backend.
-
-Without this file the app falls back to a local placeholder address and downloads will not work.
-
-### Build Steps
-
-1.  Install Rust:
-    ```bash
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-    ```
-2.  Add the ios Arch:
-    ```bash
-    rustup target add aarch64-apple-ios
-    ```
-    
-3.  Install Xcode Command Line Tools if you don't have it already installed:
-    ```bash
-    xcode-select --install
-    ```
-
-4.  Clone the repo:
-    ```bash
-    git clone https://github.com/jkcoxson/idevice
-    ```
-
-5.  Set a deployment target:
-    ```bash
-    export IPHONEOS_DEPLOYMENT_TARGET=xx.x
-    ```
-
-6.  Run the cargo build:
-    ```bash
-    cargo build --release --package idevice-ffi --target aarch64-apple-ios
-    ```
-Inside the idevice folder find: idevice.h and libidevice_ffi.a. Move them inside the project in Xcode, make sure you create **Bridging-Header.h**
-Inside your Xcode project and make sure you add:
-
- ```bash
-    #import "idevice.h"
-```
-
-**In Project Settings > Build Phases > Link Binary With Libraries, make sure libidevice_ffi.a is listed.**
+ByeTunes talks to a backend for downloads and metadata. Copy `Config.example.plist` to `MusicManager/Config.plist` and set `ByeTunesApiUrl` to your own backend. Without it, the app falls back to a placeholder and downloads won't work.
 
 ## How to Use
 
-1. **LocalDevVPN**:
-    - Download LocalDevVPN from the App Store/Altstore PAL https://apps.apple.com/us/app/localdevvpn/id6755608044.
-    - Open it and tap Connect. ByeTunes needs it connected to reach your device.
-
-2.  **Pairing**: On first launch, pick one of the two methods. You can switch later in Settings > Pairing Method.
-
-    **Pair This iPhone** (iOS 27 or later, no computer needed):
-    -   Tap **Pair This iPhone** and follow the steps.
-    -   In Settings > Privacy & Security > Developer Mode, tap **Pair with ByeTunes**.
-    -   Leave the app and type in the PIN shown in the Picture in Picture window.
-
-    **Pairing File** (any supported iOS version):
-    -   Download idevice_pair, refer to https://github.com/jkcoxson/idevice_pair .
-    -   Generate your `pairing file`.
-    -   Export it from your computer and Airdrop/Save it to your iPhone.
-    -   Import it into ByeTunes, or use **Add the file manually** to save it from the Files app.
-
-3.  **Add Music**:
-    -   Tap "Add Songs" and select files from your Files app, or download songs from the Download tab.
-    -   Hit "Inject to Device" and watch the magic happen.
-
-4.  **No Wi-Fi?** Use **Mobile Data Mode**. ByeTunes guides you through Airplane Mode, leave Wi-Fi off and LocalDevVPN connected. There is a how-to screen in Settings.
-
-5.  **Updating**: When a new version is out, tap **Download Update** in the update card or in Settings > Version. ByeTunes downloads the IPA and opens the share sheet so you can choose your installer.
+1. Open the app — it connects to your library on its own, nothing to pair or set up first.
+2. Tap "Add Songs" and pick files, or grab something from the Download tab.
+3. Hit "Inject to Device."
+4. New version out? Tap **Download Update** in Settings > Version, it'll hand you the IPA to install.
 
 ## Notes
 
--   **Signed Apps**: If you install this via a signing service (Signulous, AltStore, etc.), the app includes a fix (`asCopy: true`) to ensure file importing works correctly without crashing.
--   **Backup**: Always good to have a backup of your music library before messing with database injection!
+- If you sideload this (Sideloadly, AltStore, etc.), the app already handles the `asCopy: true` fix so file importing doesn't crash.
+- Back up your library before messing with database injection. Always.
 
 ## License & Hosted Backend
 
-The source code is licensed under the [MIT License](LICENSE).
+Source is [MIT licensed](LICENSE). The official download/metadata backend is a separate hosted service, not covered by that license — fork and modify ByeTunes freely, but run your own backend instead of the official one. See [BACKEND_TERMS.md](BACKEND_TERMS.md).
 
-The official ByeTunes download/metadata server is a separate hosted service and is **not** covered by that license. You are welcome to fork, modify and share ByeTunes under the MIT License, but modified builds must run their own backend instead of using the official one. Linking to this repository's releases is preferred over re-uploading them. See [BACKEND_TERMS.md](BACKEND_TERMS.md) for details.
+## Credits
+
+- [EduAlexxis](https://github.com/EduAlexxis)
+- [stossy11](https://github.com/stossy11)
+- u/Zephyrax_g14
+- [lostfnm](https://github.com/lostfnm/hotd0g) — found the exploit behind hotd0g
+- [YangJiiii](https://github.com/YangJiiii/blobswap) — blobswap, a simpler re-implementation of hotd0g
 
 ## Support & Bug Reporting
 
-Found a bug? We'd love to fix it!
-
-1.  **Report Issues**: Open a ticket on [GitHub Issues](https://github.com/EduAlexxis/ByeTunes/issues).
-2.  **Join the Community**: Chat with us on [Discord](https://discord.gg/dDQ4P4SyKJ).
-3.  **Attach Debug Logs**:
-    *   If you are experiencing injection failures, please use the **Debug Options** under delte library inside settings.
-    *   This includes a "Debug Logs" screen where you can copy the app logs.
-    *   Please attach these logs to your issue report—they help us solve problems much faster!
+Found a bug? Open a ticket on [GitHub Issues](https://github.com/EduAlexxis/ByeTunes/issues) or come chat on [Discord](https://discord.gg/dDQ4P4SyKJ). If you're hitting injection failures, grab the logs from Debug Options (under delete library in Settings) and attach them — helps a lot.
 
 ---
 *Created with ❤️ by EduAlexxis*
