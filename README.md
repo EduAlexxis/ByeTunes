@@ -1,5 +1,7 @@
 # ByeTunes 🎵
 
+Want the hotd0g-based s0da edition instead (no VPN, no pairing, faster)? [Switch to the `s0da` branch](https://github.com/EduAlexxis/ByeTunes/tree/s0da).
+
 **Say goodbye to iTunes sync!**
 
 ByeTunes is a native iOS app that lets you inject music (MP3, M4A, FLAC, WAV, Opus) directly into your device's media library, without needing a computer connection for every sync. It communicates directly with the iOS media database, giving you the power to manage your music on your terms.
